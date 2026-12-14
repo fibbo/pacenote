@@ -26,7 +26,7 @@ It needs [Node.js](https://nodejs.org) 24.2 or newer.
 
 ![An open activity: summary, the route on the map and the synced heart rate and pace charts](docs/screenshots/activity.webp)
 
-The screenshots show made-up demo data.
+The screenshots show made-up demo data, see [Screenshots](#screenshots).
 
 ## Coach
 
@@ -102,9 +102,20 @@ npm run watch   # rebuild the app on every change (no type-check, use `npm run c
 npm run serve   # serve on http://localhost:8000, `-- --port 8001 --open` to change the port and open the browser
 npm run format  # format with Prettier
 npm test        # run the tests in test/
+npm run screenshots  # retake the README screenshots, see below
 ```
 
 `serve.command` also installs the packages and rebuilds before it serves the page.
+
+The server and the scripts read and write `data/` in this folder.
+Set `PACENOTE_DATA_DIR` to use another folder instead.
+
+### Screenshots
+
+`npm run screenshots` builds the app, writes made-up demo data into a temporary folder, serves it, and takes the two screenshots in `docs/screenshots/` with headless Chrome, in the dark theme.
+The demo data is dated around today, so run it again after a UI change and commit the new pictures.
+It never reads `data/`, and it stops without taking any picture if the server returns anything but the demo activities.
+It looks for Chrome in the usual places, set `CHROME` to its path if it is somewhere else.
 
 ## Layout
 
@@ -154,6 +165,8 @@ npm test        # run the tests in test/
   - `fit-scan.ts` - reads start times, sessions and VO2 max from a `.fit` file
   - `best-efforts.ts` - the fastest stretch over each distance in a recording
   - `data-dir.ts` - reads and writes `data/`
+  - `demo-data.ts` - writes made-up demo data around a given day: a year of training, health values, a plan and one recorded run
+  - `screenshots.ts` - takes the README screenshots of the demo data with headless Chrome
 - `data/index.json` - all activity summaries with their best efforts, with a format version
 - `data/health.json` - one entry of health values per day
 - `data/coach.json` - your goals and notes for the coach
@@ -162,6 +175,7 @@ npm test        # run the tests in test/
 - `data/fit/<activityId>.fit` - the original recording of each activity, decoded in the browser at full resolution when the activity is opened.
   The activities of a multisport race (e.g. a triathlon) share one file, and each shows its own session of it.
 - `test/` - tests for the server and the app logic, run with `node --test`
+- `docs/screenshots/` - the README screenshots, from `npm run screenshots`
 - The map uses [Leaflet](https://leafletjs.com) (BSD-2-Clause), the charts [uPlot](https://github.com/leeoniya/uPlot) (MIT), and zips are read with [fflate](https://github.com/101arrowz/fflate) (MIT)
 - Activity icons are [Material Symbols](https://github.com/google/material-design-icons) by Google (Apache-2.0), see `src/icons/LICENSE-material-symbols.txt`
 - `.fit` files are decoded with Garmin's [FIT JavaScript SDK](https://www.npmjs.com/package/@garmin/fitsdk) (`@garmin/fitsdk`), under Garmin's FIT Protocol License, not an open-source license

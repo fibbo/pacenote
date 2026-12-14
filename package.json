@@ -14,7 +14,8 @@
     "serve": "node server/serve.ts",
     "sync": "node server/sync.ts",
     "coach": "node server/coach.ts",
-    "import": "node server/import.ts"
+    "import": "node server/import.ts",
+    "screenshots": "npm run build && node server/screenshots.ts"
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.221.0",

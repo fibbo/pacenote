@@ -6,7 +6,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   COACH_VERSION,
   DATA_VERSION,
@@ -28,7 +28,10 @@ import { sportOf } from "../src/sports.ts";
 import { bestEfforts } from "./best-efforts.ts";
 import { type FitScan, scanFit } from "./fit-scan.ts";
 
-export const DATA_DIR = join(import.meta.dirname, "..", "data");
+/** data/ in the repo, or the folder PACENOTE_DATA_DIR names */
+export const DATA_DIR = process.env.PACENOTE_DATA_DIR
+  ? resolve(process.env.PACENOTE_DATA_DIR)
+  : join(import.meta.dirname, "..", "data");
 
 /** A problem the user has to fix. The message says how. */
 export class UserError extends Error {}

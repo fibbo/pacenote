@@ -123,8 +123,9 @@ function serveFile(req: IncomingMessage, res: ServerResponse, path: string) {
     return send(res, 400, "Bad request");
   }
   // Only the page and data/ are served. Everything else in the folder stays private.
-  const file = relative.startsWith(`data${sep}`)
-    ? join(ROOT, relative)
+  const dataPrefix = `data${sep}`;
+  const file = relative.startsWith(dataPrefix)
+    ? join(DATA_DIR, relative.slice(dataPrefix.length))
     : join(DIST, relative || "index.html");
   let stats: Stats;
   try {
