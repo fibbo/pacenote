@@ -10,6 +10,8 @@ A single-page browser for your Garmin Connect activities, with a training coach 
 - Sessions from the plan can be sent to your Garmin watch as workouts.
 - Three color themes, each in light and dark.
 
+![The coach next to the activity list: goals and notes, what changed in the plan, the 4-week calendar and health](docs/screenshots/coach.webp)
+
 It needs [Node.js](https://nodejs.org) 24.2 or newer.
 
 ## Usage
@@ -21,6 +23,10 @@ It needs [Node.js](https://nodejs.org) 24.2 or newer.
 2. Click **Sync** to download your activities from Garmin Connect, see [Sync](#sync).
    Or import a Garmin data export, see [Import an export](#import-an-export).
 3. Write your goals in the coach and let Claude make a plan, see [Coach](#coach).
+
+![An open activity: summary, the route on the map and the synced heart rate and pace charts](docs/screenshots/activity.webp)
+
+The screenshots show made-up demo data.
 
 ## Coach
 
