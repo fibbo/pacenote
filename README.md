@@ -1,7 +1,14 @@
+<img src="public/favicon.svg" alt="Pacenote logo" width="80" height="80">
+
 # Pacenote
 
-A single-page browser for your Garmin Connect activities: list, filter and open every activity with its map, synced charts, laps and heart-rate zones, plus an overview of totals and records.
-The Coach tab adds a 4-week training plan that Claude keeps up to date, and a dashboard of your daily health values.
+A single-page browser for your Garmin Connect activities, with a training coach run by Claude.
+
+- **Coach** - the home page: the list of your activities on the left, and on the right a 4-week training plan that Claude keeps up to date, with a dashboard of your daily health values.
+  Open an activity from the list to see its map, synced charts, laps and heart-rate zones.
+- **Overview** - totals per year or month and per sport, your records, and your best times over race distances, per year.
+- Sessions from the plan can be sent to your Garmin watch as workouts.
+- Three color themes, each in light and dark.
 
 It needs [Node.js](https://nodejs.org) 24.2 or newer.
 
@@ -13,11 +20,15 @@ It needs [Node.js](https://nodejs.org) 24.2 or newer.
    Everything else works offline.
 2. Click **Sync** to download your activities from Garmin Connect, see [Sync](#sync).
    Or import a Garmin data export, see [Import an export](#import-an-export).
-3. Open the **Coach** tab for your training plan and health, see [Coach](#coach).
+3. Write your goals in the coach and let Claude make a plan, see [Coach](#coach).
 
 ## Coach
 
-The Coach tab shows your goals and notes, what changed in the plan, a calendar from last week to three weeks ahead, the season outline, and your health: resting heart rate, HRV, sleep, Body Battery, VO2 max and training load, with charts of the last 8 weeks, 3 months or a year.
+The coach is the home page.
+On wide screens it sits next to the activity list, and opening an activity takes its place until you close it with the X button or Esc.
+On phones the button with the list icon in the header opens the list.
+
+The coach shows your goals and notes, what changed in the plan, a calendar from last week to three weeks ahead, the season outline, and your health: resting heart rate, HRV, sleep, Body Battery, VO2 max and training load, with charts of the last 8 weeks, 3 months or a year.
 
 - Click **Edit** to write your goals and notes for the coach, such as a race, a target time, or days you can't train.
 - Click **Update plan** to have Claude update the plan now.
@@ -36,6 +47,14 @@ That data is your activities of the last 8 weeks, your weekly running of the las
 The activities are sent with their names, which can contain place names.
 The server checks the plan Claude returns and keeps the old plan if it is not valid.
 `npm run coach` updates the plan in the terminal.
+
+## Best efforts
+
+The sync finds the fastest stretch over set distances inside each recording with GPS: 5 km, 10 km, 15 km, half marathon and marathon for runs, 10, 20, 40 and 100 km for rides, and 5, 10 and 20 km for hikes.
+The time counts from the start to the end of the stretch, stops included.
+A GPS jump can't make a stretch faster, as each step adds at most what the sport's top speed covers in that time.
+The Records card on the Overview page shows them for the chosen year, and the Best times by year table shows the best time of every year, with a Run / Ride / Hike switch.
+The first sync after an update computes them for all older recordings and shows its progress.
 
 ## Sync
 
@@ -83,12 +102,16 @@ npm test        # run the tests in test/
 
 ## Layout
 
-- `index.html` - the page Vite builds the app into
+- `index.html` - the page Vite builds the app into.
+  It applies the saved theme before the first paint.
+- `public/favicon.svg` - the logo, copied into `dist/` as is
 - `src/` - the app
   - `main.ts` - entry point
   - `App.svelte` - loads the activities, routes between the pages and handles the keyboard shortcuts
-  - `app.css` - theme colors and the styles shared by several components.
+  - `route.ts` - the views the URL hash points to
+  - `app.css` - the styles shared by several components.
     Each component has its own styles.
+  - `themes.css` - the colors of each palette in light and dark
   - `state.svelte.ts` - the activities, the filters, the open activity and the overview settings
   - `data-format.ts` - the format of the files in `data/` and of the sync progress, shared with `server/`
   - `types.ts` - the activity and track types the app works with
@@ -96,18 +119,21 @@ npm test        # run the tests in test/
   - `fit.ts` - decodes a `.fit` file into a track with Garmin's FIT SDK.
     It loads with the first recording, as the SDK is large.
   - `Header.svelte`, `SyncPanel.svelte`, `sync.svelte.ts` - the top bar, and the Sync button with its progress panel
-  - `theme.svelte.ts` - the light, dark and auto theme switch
+  - `theme-core.ts`, `theme.svelte.ts`, `ThemeMenu.svelte` - the palette (Periwinkle, Coral, Cobalt) and the auto, light and dark mode, and the menu to pick them
   - `ActivitiesView.svelte`, `Sidebar.svelte` - the main page: filters and list on the left, and on the right the open activity or, with none open, the coach
   - `sports.ts`, `SportBadge.svelte` - sport groups, icons and per-sport rules (pace or speed, cadence per leg)
+  - `icons.ts` - the activity icons
+  - `Tooltip.svelte` - the popup the charts show next to the mouse
   - `format.ts` - number, duration, distance, pace and date formatting
   - `days.ts` - local calendar dates as `YYYY-MM-DD`, shared with `server/`
   - `storage.ts` - remembers settings in `localStorage`
   - `dom.ts` - reads the theme colors for the charts and the map
   - `detail/` - activity page: summary, laps, HR zones, and the recording.
     `recording.svelte.ts` keeps the map (`TrackMap.svelte`) and the charts (`Chart.svelte`) in sync.
-  - `overview/` - overview page: totals, bar chart, records
+  - `overview/` - overview page: totals, bar chart, records (`records.ts`) and best times per year (`best-by-year.ts`)
   - `coach/` - the coach: goals and notes, what changed, the calendar (`calendar.ts`), the phases, and health tiles and charts (`health.ts`).
     `coach-data.svelte.ts` loads the coach files from `data/`, saves the notes and sends sessions to the watch.
+  - `workouts.ts` - which sessions can be sent to the watch, and whether a sent one is still up to date
 - `server/`
   - `serve.ts` - serves `dist/` and `data/` on 127.0.0.1 and runs the sync when the page asks
   - `sync.ts` - Garmin Connect Personal API → `data/`, then the plan update
@@ -120,8 +146,9 @@ npm test        # run the tests in test/
   - `import.ts` - Garmin data export → `data/`
   - `garmin-api.ts` - Personal API client
   - `fit-scan.ts` - reads start times, sessions and VO2 max from a `.fit` file
+  - `best-efforts.ts` - the fastest stretch over each distance in a recording
   - `data-dir.ts` - reads and writes `data/`
-- `data/index.json` - all activity summaries, with a format version
+- `data/index.json` - all activity summaries with their best efforts, with a format version
 - `data/health.json` - one entry of health values per day
 - `data/coach.json` - your goals and notes for the coach
 - `data/plan.json` - the training plan, with Claude's note on what changed and the season phases
@@ -135,7 +162,7 @@ npm test        # run the tests in test/
 
 ## Tips
 
-- ↑/↓ (or j/k) step through the list, `/` focuses search, Esc resets chart zoom.
+- ↑/↓ (or j/k) step through the list, `/` focuses search, Esc resets the chart zoom and then closes the activity.
 - Drag across any chart to zoom all charts and highlight that stretch on the map.
   Click a lap to zoom to it.
 - Links like `http://localhost:8000/#/a/<activityId>` open an activity directly.
