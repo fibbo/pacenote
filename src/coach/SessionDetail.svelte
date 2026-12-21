@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { PlanSession } from "../data-format";
-  import { todayLocal } from "../days";
+  import { clock } from "../clock.svelte";
   import { MONTHS, WEEKDAYS } from "../format";
   import SportBadge from "../SportBadge.svelte";
   import { SPORTS } from "../sports";
@@ -38,7 +38,7 @@
   );
 
   let travel = $state(load("send-travel", true));
-  const sendable = $derived(canSend(s, date, todayLocal()));
+  const sendable = $derived(canSend(s, date, clock.today));
   const sent = $derived(coach.workouts[s.id] ?? null);
   const changed = $derived(sent && sent.sessionHash !== sessionHash(s, date));
   const sending = $derived(coach.sending === s.id);

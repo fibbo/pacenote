@@ -1,6 +1,6 @@
 <!-- The coach, shown next to the list when no activity is open: goals and notes, what changed in the plan, the next 4 weeks and health. -->
 <script lang="ts">
-  import { todayLocal } from "../days";
+  import { clock } from "../clock.svelte";
   import { app } from "../state.svelte";
   import { buildCalendar } from "./calendar";
   import Calendar from "./Calendar.svelte";
@@ -12,7 +12,7 @@
 
   let { onChange }: { onChange: () => void } = $props();
 
-  const today = todayLocal();
+  const today = $derived(clock.today);
   const weeks = $derived(buildCalendar(coach.plan, app.activities, today));
 </script>
 
