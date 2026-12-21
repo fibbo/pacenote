@@ -201,17 +201,18 @@ function mergeRemote(
   return { todo, added };
 }
 
+const KEEP_ON_UPDATE = ["id", "source", "sourceIds", "vo2", "track", "gps"];
+
 /**
  * Copies `fresh` into `old`, which keeps its id. Keeps what the API lacks (VO2
  * max, sport, recording flags) and the export's finer HR zones.
  */
 function updateSummary(old: Summary, fresh: Summary) {
-  const keep = ["id", "source", "sourceIds", "vo2", "track", "gps"];
   for (const [key, value] of Object.entries(fresh) as [
     keyof Summary,
     unknown,
   ][]) {
-    if (keep.includes(key)) continue;
+    if (KEEP_ON_UPDATE.includes(key)) continue;
     if (value == null || value === "" || (key === "zones" && old.zones))
       continue;
     (old as unknown as Record<string, unknown>)[key] = value;

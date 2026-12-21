@@ -58,19 +58,21 @@ export function writeAtomically(
 const unreadableIndex = (path: string, out: string) =>
   `${path} can't be read. Import your export again, or move ${out} away and sync again.`;
 
-/** Rewrites a version 2 index.json as version 3, where every activity is from Garmin. Returns whether it wrote. */
-export function upgradeIndex(out: string) {
-  const path = join(out, "index.json");
-  if (!existsSync(path)) return false;
-  let index: { version: number; activities: Summary[] };
+type RawIndex = { version: number; activities: Summary[] };
+
+function parseIndex(path: string, out: string): RawIndex {
   try {
-    index = JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     throw new UserError(unreadableIndex(path, out));
   }
+}
+
+/** Turns a version 2 index into version 3, where every activity is from Garmin. Returns whether it wrote. */
+function upgradeParsed(out: string, index: RawIndex) {
   if (index.version !== 2) return false;
   if (!Array.isArray(index.activities))
-    throw new UserError(unreadableIndex(path, out));
+    throw new UserError(unreadableIndex(join(out, "index.json"), out));
   for (const activity of index.activities) {
     activity.source = "garmin";
     activity.sourceIds = { garmin: String(activity.id) };
@@ -79,13 +81,20 @@ export function upgradeIndex(out: string) {
   return true;
 }
 
+/** Rewrites a version 2 index.json as version 3, where every activity is from Garmin. Returns whether it wrote. */
+export function upgradeIndex(out: string) {
+  const path = join(out, "index.json");
+  if (!existsSync(path)) return false;
+  return upgradeParsed(out, parseIndex(path, out));
+}
+
 /** The activities in data/index.json, or none when there is no such file. */
 export function readIndex(out: string): Summary[] {
   const path = join(out, "index.json");
   if (!existsSync(path)) return [];
-  upgradeIndex(out);
-  const index = JSON.parse(readFileSync(path, "utf8")) as Index;
-  if (index.version !== DATA_VERSION)
+  const index = parseIndex(path, out);
+  const upgraded = upgradeParsed(out, index);
+  if (!upgraded && index.version !== DATA_VERSION)
     throw new UserError(
       `${path} was written by another version of Pacenote. Import your export again, or move ${out} away and sync again.`,
     );
