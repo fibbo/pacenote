@@ -68,6 +68,8 @@ function summarize(raw: ExportActivity): Summary {
   const type = str(raw.activityType) ?? "other";
   return {
     id: raw.activityId,
+    source: "garmin",
+    sourceIds: { garmin: String(raw.activityId) },
     name: str(raw.name) || str(raw.activityType) || "Activity",
     type,
     sport: str(raw.sportType),

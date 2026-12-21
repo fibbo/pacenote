@@ -51,6 +51,8 @@ function summarize(raw: ApiActivity): Summary {
   );
   return {
     id: raw.activityId,
+    source: "garmin",
+    sourceIds: { garmin: String(raw.activityId) },
     name: raw.activityName || raw.activityType.typeKey,
     type: raw.activityType.typeKey,
     // Multisport parents have no beginTimestamp

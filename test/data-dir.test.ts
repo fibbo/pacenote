@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import {
   readCoach,
+  readIndex,
+  UserError,
+  upgradeIndex,
   readHealth,
   readPlan,
   writeCoach,
@@ -94,4 +97,49 @@ test("plan round trip", () => {
   };
   writePlan(dir, plan);
   assert.deepEqual(readPlan(dir), plan);
+});
+
+const writeIndexFile = (version: number, ids: number[]) =>
+  writeFileSync(
+    join(dir, "index.json"),
+    JSON.stringify({
+      version,
+      generated: "2026-12-01T00:00:00.000Z",
+      activities: ids.map((id) => ({ id, name: `Run ${id}`, start: id })),
+    }),
+  );
+
+test("a version 2 index is upgraded with the Garmin source", () => {
+  writeIndexFile(2, [25383655173, 7]);
+  const activities = readIndex(dir);
+  assert.deepEqual(activities, [
+    {
+      id: 25383655173,
+      name: "Run 25383655173",
+      start: 25383655173,
+      source: "garmin",
+      sourceIds: { garmin: "25383655173" },
+    },
+    {
+      id: 7,
+      name: "Run 7",
+      start: 7,
+      source: "garmin",
+      sourceIds: { garmin: "7" },
+    },
+  ]);
+  const onDisk = JSON.parse(readFileSync(join(dir, "index.json"), "utf8"));
+  assert.equal(onDisk.version, 3);
+});
+
+test("upgradeIndex writes once, and not for an empty folder", () => {
+  assert.equal(upgradeIndex(dir), false);
+  writeIndexFile(2, [1]);
+  assert.equal(upgradeIndex(dir), true);
+  assert.equal(upgradeIndex(dir), false);
+});
+
+test("a version 1 index is refused", () => {
+  writeIndexFile(1, [1]);
+  assert.throws(() => readIndex(dir), UserError);
 });

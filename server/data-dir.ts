@@ -55,10 +55,28 @@ export function writeAtomically(
   renameSync(`${path}.tmp`, path);
 }
 
+/** Rewrites a version 2 index.json as version 3, where every activity is from Garmin. Returns whether it wrote. */
+export function upgradeIndex(out: string) {
+  const path = join(out, "index.json");
+  if (!existsSync(path)) return false;
+  const index = JSON.parse(readFileSync(path, "utf8")) as {
+    version: number;
+    activities: Summary[];
+  };
+  if (index.version !== 2) return false;
+  for (const activity of index.activities) {
+    activity.source = "garmin";
+    activity.sourceIds = { garmin: String(activity.id) };
+  }
+  writeIndex(out, index.activities);
+  return true;
+}
+
 /** The activities in data/index.json, or none when there is no such file. */
 export function readIndex(out: string): Summary[] {
   const path = join(out, "index.json");
   if (!existsSync(path)) return [];
+  upgradeIndex(out);
   const index = JSON.parse(readFileSync(path, "utf8")) as Index;
   if (index.version !== DATA_VERSION)
     throw new UserError(

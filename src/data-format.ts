@@ -3,7 +3,7 @@
 // Node runs server/ without a build step, so this file must not import anything.
 
 /** Bump when the format of data/ changes */
-export const DATA_VERSION = 2;
+export const DATA_VERSION = 3;
 
 type Num = number | null;
 
@@ -58,9 +58,15 @@ export const isCurrentBest = (
   sport: string,
 ): best is StoredBest => !!best && !Array.isArray(best) && best.sport === sport;
 
+/** Where an activity's summary fields came from */
+export type Source = "garmin" | "polar" | "file";
+
 /** One activity in data/index.json */
 export interface Summary {
   id: number;
+  source: Source;
+  /** The activity's id at each source it came from. A file has none. */
+  sourceIds: { garmin?: string; polar?: string };
   name: string;
   /** Garmin activity type, e.g. "trail_running" */
   type: string;

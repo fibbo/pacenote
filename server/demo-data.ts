@@ -131,6 +131,8 @@ function addActivity(demo: Demo, day: Day, shape: ActivityShape): Summary {
   const gps = shape.gps !== false && shape.dist != null;
   const activity: Summary = {
     id: demo.nextId,
+    source: "garmin",
+    sourceIds: { garmin: String(demo.nextId) },
     name: shape.name,
     type: shape.type,
     start,

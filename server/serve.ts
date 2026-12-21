@@ -25,7 +25,7 @@ import {
   garminMcpConfig,
   runClaude,
 } from "./claude.ts";
-import { DATA_DIR, UserError, writeCoach } from "./data-dir.ts";
+import { DATA_DIR, upgradeIndex, UserError, writeCoach } from "./data-dir.ts";
 import {
   applyUpdate,
   readSettings,
@@ -391,6 +391,12 @@ server.on("error", (error: NodeJS.ErrnoException) => {
   );
   process.exit(1);
 });
+try {
+  upgradeIndex(DATA_DIR);
+} catch (error) {
+  if (!(error instanceof UserError)) throw error;
+  console.error(error.message);
+}
 server.listen(port, "127.0.0.1", () => {
   console.log(`Pacenote is running on ${url}`);
   console.log("Press Ctrl+C to stop.");
