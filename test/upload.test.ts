@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, before, beforeEach, test } from "node:test";
+import { zipSync } from "fflate";
+import type { Summary, SyncEvent } from "../src/data-format.ts";
+import { fitPath, readIndex, writeIndex } from "../server/data-dir.ts";
+import { UPLOAD_NAMES, uploadRun } from "../server/upload.ts";
+import { fitFile } from "./fit-fixture.ts";
+
+const PLAN = join(import.meta.dirname, "fixtures", "fake-claude-plan.ts");
+const today = "2026-12-08";
+const start = Date.UTC(2026, 11, 7, 6);
+
+let out: string;
+let dir: string;
+before(() => chmodSync(PLAN, 0o755));
+beforeEach(() => {
+  out = mkdtempSync(join(tmpdir(), "upload-out-"));
+  dir = mkdtempSync(join(tmpdir(), "upload-in-"));
+});
+afterEach(() => {
+  rmSync(out, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** A run file with one sample per minute, `day` days after `start` */
+const run = (day = 0) =>
+  fitFile({
+    start: start + day * 86_400_000,
+    samples: Array.from({ length: 31 }, (_, i) => [i * 60, i * 150]),
+    sport: "running",
+  });
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+/** Writes the files to the upload folder as the server does: 1.fit, 2.zip, ... and names.json */
+function upload(files: [string, Uint8Array][]) {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir);
+  const extension = (name: string) => {
+    const e = name.slice(name.lastIndexOf(".")).toLowerCase();
+    return e === ".fit" || e === ".zip" ? e : ".other";
+  };
+  for (const [index, [name, data]] of files.entries())
+    writeFileSync(join(dir, `${index + 1}${extension(name)}`), data);
+  writeFileSync(
+    join(dir, UPLOAD_NAMES),
+    JSON.stringify(files.map(([name]) => name)),
+  );
+}
+
+async function go(bin: string | null = PLAN) {
+  const events: SyncEvent[] = [];
+  await uploadRun(out, dir, (e) => events.push(e), { today, bin });
+  const last = events.at(-1);
+  assert.equal(last?.type, "done");
+  return {
+    events,
+    text: last?.type === "done" ? last.text : "",
+    changed: last?.type === "done" && last.changed,
+  };
+}
+
+test("adds the activities of .fit files", async () => {
+  upload([
+    ["a.fit", run(0)],
+    ["b.fit", run(1)],
+  ]);
+  const { text, changed } = await go();
+  assert.match(text, /^2 new activities/);
+  assert.ok(changed);
+  const index = readIndex(out);
+  assert.equal(index.length, 2);
+  assert.ok(index.every((a) => a.source === "file"));
+  assert.ok(index.every((a) => existsSync(fitPath(out, a.id))));
+});
+
+test("reads the .fit files in a zip", async () => {
+  upload([["all.zip", zipSync({ "a/run.fit": run(0), "b/ride.FIT": run(1) })]]);
+  const { text } = await go();
+  assert.match(text, /^2 new activities/);
+  assert.equal(readIndex(out).length, 2);
+});
+
+test("skips the extra files a Mac puts in a zip", async () => {
+  upload([
+    [
+      "all.zip",
+      zipSync({
+        "a/run.fit": run(0),
+        "__MACOSX/a/._run.fit": bytes("junk"),
+        "a/._x.fit": bytes("junk"),
+      }),
+    ],
+  ]);
+  const { text } = await go();
+  assert.match(text, /^1 new activity/);
+  assert.doesNotMatch(text, /Could not read/);
+});
+
+test("says which files could not be read and why", async () => {
+  upload([
+    ["notes.txt", bytes("hello")],
+    ["broken.fit", bytes("random bytes that are no fit file")],
+    ["empty.zip", zipSync({ "readme.txt": bytes("hi") })],
+    ["bad.zip", bytes("not a zip")],
+    ["short.fit", fitFile({ start, samples: [[0, 0]], noSession: true })],
+  ]);
+  const { text } = await go();
+  assert.match(text, /^No new activities\. Could not read: /);
+  assert.match(text, /notes\.txt \(not a \.fit or \.zip file\)/);
+  assert.match(text, /broken\.fit \(not a \.fit file that can be read\)/);
+  assert.match(text, /empty\.zip \(has no \.fit files in it\)/);
+  assert.match(text, /bad\.zip \(not a zip file that can be opened\)/);
+  assert.match(text, /short\.fit \(has no activity in it\)/);
+});
+
+test("names a .fit file in a zip by the zip and its path", async () => {
+  upload([["all.zip", zipSync({ "a/broken.fit": bytes("nope") })]]);
+  const { text } = await go();
+  assert.match(text, /all\.zip\/a\/broken\.fit \(not a \.fit file/);
+});
+
+test("adds nothing the second time", async () => {
+  const files: [string, Uint8Array][] = [
+    ["a.fit", run(0)],
+    ["b.fit", run(1)],
+  ];
+  upload(files);
+  await go();
+  upload(files);
+  const { text, changed } = await go();
+  assert.equal(text, "No new activities. 2 already here");
+  assert.ok(!changed);
+  assert.equal(readIndex(out).length, 2);
+});
+
+test("finds a Garmin activity that is already stored", async () => {
+  writeIndex(out, [
+    {
+      id: 1,
+      source: "garmin",
+      sourceIds: { garmin: "1" },
+      name: "Morning run",
+      type: "running",
+      start,
+      local: start,
+      elapsed: 1800,
+      dur: 1800,
+      dist: 4500,
+      track: false,
+      gps: false,
+    } as Summary,
+  ]);
+  upload([["a.fit", run(0)]]);
+  const { text } = await go();
+  assert.equal(text, "No new activities. 1 already here");
+  assert.equal(readIndex(out).length, 1);
+});
+
+test("lists at most 5 unreadable files", async () => {
+  upload(
+    Array.from({ length: 7 }, (_, i): [string, Uint8Array] => [
+      `n${i}.txt`,
+      bytes("x"),
+    ]),
+  );
+  const { text } = await go();
+  assert.match(text, /n4\.txt \(not a \.fit or \.zip file\) and 2 more/);
+  assert.doesNotMatch(text, /n5\.txt/);
+});
+
+test("reports the plan failure after what it added", async () => {
+  upload([["a.fit", run(0)]]);
+  const { text } = await go(null);
+  assert.match(text, /^1 new activity\. Plan not updated: /);
+});
+
+test("an empty upload says so", async () => {
+  upload([]);
+  const { text, changed } = await go();
+  assert.equal(text, "No files were added");
+  assert.ok(!changed);
+});

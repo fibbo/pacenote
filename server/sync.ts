@@ -6,9 +6,11 @@
 // Refreshes the summaries of all activities and downloads the .fit file of every
 // activity that has none in data/fit/ yet. Works on top of an imported export or
 // on an empty data/ folder. It then asks Claude Code to update the training
-// plan. With --only plan it does just that. When the server starts it as a child process, it
+// plan. With --only plan it does just that. With --upload <dir> it adds the
+// activities of the uploaded files in <dir> instead (see upload.ts) and removes
+// <dir>. When the server starts it as a child process, it
 // sends its progress as SyncEvent messages instead of printing it.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { Summary, SyncEvent } from "../src/data-format.ts";
 import { type Day, todayLocal } from "../src/days.ts";
@@ -30,6 +32,7 @@ import { runPlanStep } from "./coach.ts";
 import { syncHealth } from "./health.ts";
 import { type ApiActivity, GarminApi, HttpError } from "./garmin-api.ts";
 import { garminKey } from "./settings.ts";
+import { uploadRun } from "./upload.ts";
 
 /** What the sync uses of the Garmin Connect API */
 export type SyncApi = Pick<
@@ -267,7 +270,7 @@ async function saveRecording(
   return false;
 }
 
-function fillMissingBestTimes(
+export function fillMissingBestTimes(
   out: string,
   activities: Summary[],
   report: Report,
@@ -308,7 +311,11 @@ function summaryText(
 }
 
 /** Runs the plan step. A failure is returned as its message. */
-async function planStep(out: string, report: Report, options: PlanOptions) {
+export async function planStep(
+  out: string,
+  report: Report,
+  options: PlanOptions,
+) {
   let failure = "";
   const result = await runPlanStep(
     out,
@@ -376,16 +383,22 @@ if (import.meta.main) {
     options: {
       out: { type: "string", default: DATA_DIR },
       only: { type: "string" },
+      upload: { type: "string" },
     },
   });
   const send = process.send?.bind(process);
   const report = send ? (event: SyncEvent) => send(event) : printEvent;
   try {
-    if (values.only === "plan") await planOnly(values.out, report);
+    if (values.upload) {
+      mkdirSync(values.out, { recursive: true });
+      await uploadRun(values.out, values.upload, report, {});
+    } else if (values.only === "plan") await planOnly(values.out, report);
     else await sync(values.out, report);
   } catch (error) {
     if (!(error instanceof UserError)) throw error;
     report({ type: "error", text: error.message });
     process.exitCode = 1;
+  } finally {
+    if (values.upload) rmSync(values.upload, { recursive: true, force: true });
   }
 }
