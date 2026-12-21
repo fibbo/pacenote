@@ -1,16 +1,17 @@
 // Has the server sync with Garmin Connect, and keeps the progress for the sync panel.
 import { coach } from "./coach/coach-data.svelte";
-import type { SyncEvent } from "./data-format";
+import {
+  RUN_KIND_HEADER,
+  type RunKind,
+  type SyncEvent,
+  UPLOAD_BUSY,
+} from "./data-format";
 import { coachLabel } from "./settings/coach-label";
 import { settings } from "./settings/settings-data.svelte";
 
 const HIDE_AFTER_MS = 5000;
 
 export type PanelKind = "busy" | "done" | "error";
-export type RunKind = "sync" | "plan" | "upload";
-
-const UPLOAD_BUSY = "A sync is running. Add the files when it is done.";
-
 /** The server refused the request and said why */
 class Refused extends Error {}
 
@@ -20,7 +21,7 @@ export const sync = $state({
   running: false,
   /** What the run going now does */
   kind: null as RunKind | null,
-  /** Sync was clicked during a plan update: a sync starts when it ends */
+  /** Sync was clicked during a plan update or an upload: a sync starts when it ends */
   queued: false,
   /** How the plan step of the run ended, null until it did */
   planResult: null as "updated" | "unchanged" | "failed" | null,
@@ -102,14 +103,20 @@ async function* readEvents(body: ReadableStream<Uint8Array>) {
  * `onChange` runs when the run changed data/.
  */
 async function follow(
-  kind: RunKind,
   request: () => Promise<Response>,
   onChange: () => void,
+  options: {
+    kind: RunKind;
+    /** The panel text until the first event */
+    text?: string;
+    /** A sync was asked for: one starts after a run of another kind that was going */
+    wantsSync?: boolean;
+  },
 ) {
   sync.running = true;
-  sync.kind = kind;
+  sync.kind = options.kind;
   sync.planResult = null;
-  showPanel("busy", "Starting");
+  showPanel("busy", options.text ?? "Starting");
   let last: SyncEvent | null = null;
   try {
     const response = await request();
@@ -122,9 +129,13 @@ async function follow(
       const text = response.ok ? "" : await response.text();
       throw text ? new Refused(text) : new Error(`HTTP ${response.status}`);
     }
+    // The run may be one that was going already
+    const kind = response.headers.get(RUN_KIND_HEADER) as RunKind | null;
+    if (kind) {
+      sync.kind = kind;
+      if (options.wantsSync && kind !== "sync") sync.queued = true;
+    }
     for await (const event of readEvents(response.body)) {
-      // The run may be one that was going already
-      if (!last && event.type === "plan") sync.kind = "plan";
       last = event;
       showEvent(event);
       if (event.type === "saved") onChange();
@@ -153,21 +164,20 @@ async function follow(
 
 /**
  * Starts a sync, or only the plan update, or follows the run that is going.
- * A sync asked for during a plan update starts when it ends.
+ * A sync asked for during a plan update or an upload starts when it ends.
  * `onChange` runs when the run changed data/.
  */
 export async function startSync(onChange: () => void, only?: "plan") {
   closedWhileBusy = false;
   if (sync.running) {
-    if (!only && sync.kind === "plan") sync.queued = true;
+    if (!only && sync.kind !== "sync") sync.queued = true;
     sync.panelOpen = true;
     return;
   }
-  await follow(
-    only ?? "sync",
-    () => postSync(only ? `only=${only}` : ""),
-    onChange,
-  );
+  await follow(() => postSync(only ? `only=${only}` : ""), onChange, {
+    kind: only ?? "sync",
+    wantsSync: !only,
+  });
 }
 
 const postSync = (query: string) =>
@@ -177,16 +187,15 @@ const postSync = (query: string) =>
 export async function startUpload(files: File[], onChange: () => void) {
   closedWhileBusy = false;
   if (sync.running) {
-    showPanel("busy", UPLOAD_BUSY);
+    showPanel("busy", UPLOAD_BUSY[sync.kind ?? "sync"]);
     return;
   }
   const body = new FormData();
   for (const file of files) body.append("files", file);
-  await follow(
-    "upload",
-    () => fetch("api/upload", { method: "POST", body }),
-    onChange,
-  );
+  await follow(() => fetch("api/upload", { method: "POST", body }), onChange, {
+    kind: "upload",
+    text: "Sending the files",
+  });
 }
 
 /** Shows the Sync button when the server can sync, and follows a sync that is already running. */
@@ -201,5 +210,7 @@ export async function initSync(onChange: () => void) {
   }
   sync.available = true;
   if (status.running)
-    void follow(status.kind ?? "sync", () => postSync("join=1"), onChange);
+    void follow(() => postSync("join=1"), onChange, {
+      kind: status.kind ?? "sync",
+    });
 }
