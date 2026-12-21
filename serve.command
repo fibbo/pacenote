@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds Pacenote, serves it on http://localhost:8000 and opens it in the browser.
-# The Sync button in the page downloads new activities from Garmin Connect; it needs GARMIN_API_KEY.
+# The Sync button in the page downloads new activities from Garmin Connect; it needs a Garmin key, set in Settings.
 # Close this window (or Ctrl+C) to stop.
 cd "$(dirname "$0")"
 PORT="${1:-8000}"

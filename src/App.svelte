@@ -3,11 +3,11 @@
   import ActivitiesView from "./ActivitiesView.svelte";
   import { startClock } from "./clock.svelte";
   import { loadCoachData } from "./coach/coach-data.svelte";
-  import { DataError, loadActivities, NO_DATA_HELP } from "./data";
+  import { DataError, loadActivities } from "./data";
   import { openRecording } from "./detail/recording.svelte";
   import Header from "./Header.svelte";
   import Overview from "./overview/Overview.svelte";
-  import { loadSettings } from "./settings/settings-data.svelte";
+  import { loadSettings, settings } from "./settings/settings-data.svelte";
   import Settings from "./settings/Settings.svelte";
   import { canonicalHash, closeByBack, parseRoute, type Route } from "./route";
   import { app, closeActivity, stepThroughList } from "./state.svelte";
@@ -24,6 +24,8 @@
 
   let loaded = $state(false);
   let problem = $state.raw<Problem | null>(null);
+  const empty = $derived(loaded && !problem && app.activities.length === 0);
+  const noSource = $derived(settings.view?.sources.length === 0);
 
   $effect(() => save("group", app.sport));
   $effect(() => save("year", app.year));
@@ -50,9 +52,7 @@
       loaded = true;
       return;
     }
-    problem = app.activities.length
-      ? null
-      : { title: "No activities yet", html: NO_DATA_HELP };
+    problem = null;
     loaded = true;
     if (!hadActivities) route();
   }
@@ -69,7 +69,7 @@
       return;
     }
     if (app.tab === "settings") app.tab = "coach";
-    if (!loaded || problem) return;
+    if (!loaded || problem || empty) return;
     app.closeByBack = closeByBack(lastRoute, to, app.closeByBack);
     lastRoute = to.kind;
     if (to.kind === "overview") {
@@ -100,6 +100,7 @@
     }
     if (
       problem ||
+      empty ||
       e.defaultPrevented ||
       document.querySelector("dialog[open]") ||
       app.tab !== "coach" ||
@@ -135,7 +136,7 @@
 
 <svelte:window onkeydown={onKeyDown} onhashchange={route} />
 
-<Header showTabs={!problem} onSync={load} />
+<Header showTabs={!problem && !empty} onSync={load} />
 <SyncPanel />
 {#if problem && app.tab !== "settings"}
   <main class="view">
@@ -148,6 +149,24 @@
       </div>
     </div>
   </main>
+{:else if empty}
+  <main class="view">
+    <div class="empty">
+      <div>
+        {#if noSource}
+          <h2>Set up Pacenote</h2>
+          <p>Tell Pacenote where your activities come from.</p>
+          <a class="icon-btn" href="#/settings">Open settings</a>
+        {:else}
+          <h2>No activities yet</h2>
+          <p>
+            Click <b>Sync</b> to download your activities, or import a Garmin
+            data export with <code>npm run import -- /path/to/export</code>.
+          </p>
+        {/if}
+      </div>
+    </div>
+  </main>
 {:else if loaded && !problem}
   <ActivitiesView hidden={app.tab !== "coach"} onChange={load} />
   {#if app.tab === "overview"}
@@ -157,3 +176,9 @@
 {#if app.tab === "settings"}
   <Settings />
 {/if}
+
+<style>
+  .empty a.icon-btn {
+    text-decoration: none;
+  }
+</style>

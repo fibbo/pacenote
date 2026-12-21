@@ -61,10 +61,7 @@ export class DataError extends Error {
   }
 }
 
-export const NO_DATA_HELP =
-  "Click <b>Sync</b> to download your activities from Garmin Connect, or import a Garmin data export with <code>npm run import -- /path/to/export</code>.";
-
-/** Loads data/index.json. The activities are newest first. */
+/** Loads data/index.json. The activities are newest first, and none when there is no index yet. */
 export async function loadActivities(): Promise<Activity[]> {
   if (location.protocol === "file:")
     throw new DataError(
@@ -72,7 +69,7 @@ export async function loadActivities(): Promise<Activity[]> {
       "Pacenote can't be opened as a file. Start <code>serve.command</code>, or run <code>npm run serve</code> in its folder.",
     );
   const response = await fetch("data/index.json", { cache: "no-cache" });
-  if (response.status === 404) throw new DataError("No data yet", NO_DATA_HELP);
+  if (response.status === 404) return [];
   if (!response.ok)
     throw new DataError(
       "Couldn't load your activities",

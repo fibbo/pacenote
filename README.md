@@ -68,14 +68,15 @@ The Sync button downloads new activities through the official [Garmin Connect Pe
 
 1. Create a key at <https://connect.garmin.com/app/settings/personalApiToken>.
    It expires after at most a year, and Garmin emails you before that.
-2. Set `GARMIN_API_KEY` to the key in the shell that starts Pacenote.
+2. Open Settings (the gear at the top right) and paste the key.
+   `GARMIN_API_KEY` in the shell that starts Pacenote still works when no key is saved in Settings.
 
 A sync refreshes the summaries of all activities and downloads the `.fit` file of every activity that has none in `data/fit/` yet.
 It works on top of an export or on an empty `data/` folder, so the full history can also come from the API alone.
 Running it again only fetches what is new.
 
 The page can't call Garmin's API itself, so the server runs the sync and streams its progress to the page.
-The key never reaches the page.
+The key is kept in `data/settings.json`, readable only by your user, and never sent to the page or committed.
 `npm run sync` runs the same sync in the terminal.
 
 ## Import an export

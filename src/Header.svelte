@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settings } from "./settings/settings-data.svelte";
   import { app, goToActivity, type Tab } from "./state.svelte";
   import { startSync, sync } from "./sync.svelte";
   import { theme } from "./theme.svelte";
@@ -9,6 +10,10 @@
 
   let menuOpen = $state(false);
   let themeButton = $state<HTMLButtonElement>()!;
+  let hashBeforeSettings = "#/";
+
+  /** The settings are loaded and no source is set up */
+  const noSource = $derived(settings.view?.sources.length === 0);
 
   function closeMenu(refocus: boolean) {
     menuOpen = false;
@@ -20,6 +25,11 @@
     else if (app.detailOpen && app.selectedId != null)
       goToActivity(app.selectedId);
     else location.hash = app.returnTo;
+  }
+
+  function toggleSettings() {
+    if (app.tab !== "settings") hashBeforeSettings = location.hash || "#/";
+    location.hash = app.tab === "settings" ? hashBeforeSettings : "#/settings";
   }
 </script>
 
@@ -82,9 +92,11 @@
     <button
       class="icon-btn"
       id="sync"
-      title="Download new activities from Garmin Connect"
+      title={noSource
+        ? "Set up where your activities come from"
+        : "Download new activities from Garmin Connect"}
       aria-busy={sync.running || undefined}
-      onclick={() => startSync(onSync)}
+      onclick={() => (noSource ? toggleSettings() : startSync(onSync))}
     >
       <svg
         width="16"
@@ -108,8 +120,7 @@
       id="settings"
       title="Settings"
       aria-pressed={app.tab === "settings"}
-      onclick={() =>
-        (location.hash = app.tab === "settings" ? app.returnTo : "#/settings")}
+      onclick={toggleSettings}
     >
       <svg
         width="16"

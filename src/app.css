@@ -65,7 +65,7 @@ select {
   cursor: pointer;
   color: var(--text-2);
 }
-.icon-btn:hover {
+.icon-btn:not(:disabled):hover {
   background: var(--surface-2);
   color: var(--text);
 }

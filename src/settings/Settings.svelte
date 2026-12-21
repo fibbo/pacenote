@@ -148,10 +148,6 @@
     opacity: 0.55;
     cursor: default;
   }
-  button:disabled:hover {
-    background: var(--surface);
-    color: var(--text-2);
-  }
   .muted {
     margin: 0;
     font-size: 13px;
