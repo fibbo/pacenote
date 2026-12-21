@@ -19,6 +19,10 @@ test("#/list, #/overview and #/a/<id>", () => {
   assert.deepEqual(parseRoute("#/a/123"), { kind: "activity", id: 123 });
 });
 
+test("#/settings", () => {
+  assert.deepEqual(parseRoute("#/settings"), { kind: "settings" });
+});
+
 test("unknown hashes are home", () => {
   assert.deepEqual(parseRoute("#/a/abc"), { kind: "home" });
   assert.deepEqual(parseRoute("#/nope"), { kind: "home" });

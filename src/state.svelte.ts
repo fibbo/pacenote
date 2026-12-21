@@ -4,7 +4,7 @@ import type { Activity, SportKey } from "./types";
 
 export type SortKey = "date" | "date-asc" | "dist" | "dur" | "up" | "hr";
 export type OverviewMetric = "dist" | "time" | "count" | "up";
-export type Tab = "coach" | "overview";
+export type Tab = "coach" | "overview" | "settings";
 
 const SORTS: Record<SortKey, (a: Activity, b: Activity) => number> = {
   date: (a, b) => b.start - a.start,

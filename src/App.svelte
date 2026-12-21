@@ -7,6 +7,8 @@
   import { openRecording } from "./detail/recording.svelte";
   import Header from "./Header.svelte";
   import Overview from "./overview/Overview.svelte";
+  import { loadSettings } from "./settings/settings-data.svelte";
+  import Settings from "./settings/Settings.svelte";
   import { canonicalHash, closeByBack, parseRoute, type Route } from "./route";
   import { app, closeActivity, stepThroughList } from "./state.svelte";
   import { save } from "./storage";
@@ -58,10 +60,16 @@
   let lastRoute: Route["kind"] | null = null;
 
   function route() {
-    if (!loaded || problem) return;
     const canonical = canonicalHash(location.hash);
     if (canonical) history.replaceState(null, "", canonical);
     const to = parseRoute(location.hash);
+    if (to.kind === "settings") {
+      app.tab = "settings";
+      lastRoute = to.kind;
+      return;
+    }
+    if (app.tab === "settings") app.tab = "coach";
+    if (!loaded || problem) return;
     app.closeByBack = closeByBack(lastRoute, to, app.closeByBack);
     lastRoute = to.kind;
     if (to.kind === "overview") {
@@ -119,6 +127,8 @@
   onMount(() => {
     startClock();
     void initSync(load);
+    void loadSettings();
+    route();
     void load();
   });
 </script>
@@ -127,7 +137,7 @@
 
 <Header showTabs={!problem} onSync={load} />
 <SyncPanel />
-{#if problem}
+{#if problem && app.tab !== "settings"}
   <main class="view">
     <div class="empty">
       <div>
@@ -138,9 +148,12 @@
       </div>
     </div>
   </main>
-{:else if loaded}
+{:else if loaded && !problem}
   <ActivitiesView hidden={app.tab !== "coach"} onChange={load} />
   {#if app.tab === "overview"}
     <Overview />
   {/if}
+{/if}
+{#if app.tab === "settings"}
+  <Settings />
 {/if}

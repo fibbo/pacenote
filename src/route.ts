@@ -3,10 +3,12 @@ export type Route =
   | { kind: "home" }
   | { kind: "list" }
   | { kind: "activity"; id: number }
-  | { kind: "overview" };
+  | { kind: "overview" }
+  | { kind: "settings" };
 
 export function parseRoute(hash: string): Route {
   if (hash.startsWith("#/overview")) return { kind: "overview" };
+  if (hash.startsWith("#/settings")) return { kind: "settings" };
   if (hash.startsWith("#/list")) return { kind: "list" };
   const match = hash.match(/^#\/a\/(\d+)/);
   if (match) return { kind: "activity", id: Number(match[1]) };
