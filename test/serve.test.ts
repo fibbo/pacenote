@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -21,6 +22,7 @@ const SERVE = join(ROOT, "server", "serve.ts");
 
 let dir = "";
 let port: number;
+let serverTmp = "";
 let server: ChildProcess;
 const settingsFile = () => join(dir, "settings.json");
 
@@ -76,14 +78,38 @@ const GOOD_UPDATE = '{"garmin":{"apiKey":"abcdefgh3fa1"}}';
 const putSettings = (body: string, headers: Record<string, string>) =>
   call("PUT", "/api/settings", headers, body);
 
+async function stopServer(child: ChildProcess) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill("SIGKILL");
+  await exited;
+}
+
+/** Reads the run's stream until the plan step starts */
+async function waitForPlan(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let seen = "";
+  while (!seen.includes('"plan"')) {
+    const { done, value } = await reader.read();
+    if (done) assert.fail(`The stream ended before the plan step: ${seen}`);
+    seen += decoder.decode(value, { stream: true });
+  }
+}
+
 /** Starts the server on a free port. Without `bin`, `claude` can't be found. */
 async function startServer(
   data: string,
   bin?: string,
   extraEnv: NodeJS.ProcessEnv = {},
-): Promise<{ port: number; process: ChildProcess; bin: string }> {
+): Promise<{
+  port: number;
+  process: ChildProcess;
+  bin: string;
+  tmp: string;
+}> {
   const home = mkdtempSync(join(tmpdir(), "pacenote-home-"));
   const path = mkdtempSync(join(tmpdir(), "pacenote-path-"));
+  const tmp = mkdtempSync(join(tmpdir(), "pacenote-tmp-"));
   symlinkSync(process.execPath, join(path, "node"));
   if (bin) symlinkSync(bin, join(path, "claude"));
   const env: NodeJS.ProcessEnv = {
@@ -91,6 +117,7 @@ async function startServer(
     PACENOTE_DATA_DIR: data,
     PATH: path,
     HOME: home,
+    TMPDIR: tmp,
     ...extraEnv,
   };
   delete env.GARMIN_API_KEY;
@@ -102,6 +129,7 @@ async function startServer(
   child.on("exit", () => {
     rmSync(home, { recursive: true, force: true });
     rmSync(path, { recursive: true, force: true });
+    rmSync(tmp, { recursive: true, force: true });
   });
   let stderr = "";
   child.stderr?.setEncoding("utf8");
@@ -120,7 +148,7 @@ async function startServer(
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  return { port: serverPort, process: child, bin: join(path, "claude") };
+  return { port: serverPort, process: child, bin: join(path, "claude"), tmp };
 }
 
 before(async () => {
@@ -128,11 +156,11 @@ before(async () => {
   mkdirSync(join(dir, "fit"));
   writeFileSync(join(dir, "index.json"), "{}");
   writeFileSync(join(dir, "fit", "1.fit"), "fit");
-  ({ port, process: server } = await startServer(dir));
+  ({ port, process: server, tmp: serverTmp } = await startServer(dir));
 });
 
-after(() => {
-  server?.kill();
+after(async () => {
+  if (server) await stopServer(server);
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -336,13 +364,13 @@ const uploadForm = (files: [string, Uint8Array][]) => {
 };
 
 let upDir = "";
-let up: { port: number; process: ChildProcess };
+let up: Awaited<ReturnType<typeof startServer>>;
 before(async () => {
   upDir = mkdtempSync(join(tmpdir(), "pacenote-serve-up-"));
   up = await startServer(upDir);
 });
-after(() => {
-  up?.process.kill();
+after(async () => {
+  if (up) await stopServer(up.process);
   if (upDir) rmSync(upDir, { recursive: true, force: true });
 });
 
@@ -364,9 +392,12 @@ async function events(res: Response) {
   return lines.map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-const uploadFolders = () =>
+/** The upload folders in a server's temp folder, which is gone once the server has stopped */
+const uploadFolders = (root: string) =>
   new Set(
-    readdirSync(tmpdir()).filter((f) => f.startsWith("pacenote-upload-")),
+    existsSync(root)
+      ? readdirSync(root).filter((f) => f.startsWith("pacenote-upload-"))
+      : [],
   );
 
 test("adds uploaded files and streams the run", async () => {
@@ -381,7 +412,7 @@ test("adds uploaded files and streams the run", async () => {
 });
 
 test("refuses an upload from another site", async () => {
-  const before = uploadFolders();
+  const before = uploadFolders(serverTmp);
   for (const headers of [
     { Origin: "http://evil.example" },
     {} as Record<string, string>,
@@ -391,7 +422,7 @@ test("refuses an upload from another site", async () => {
         .status,
       403,
     );
-  assert.deepEqual(uploadFolders(), before);
+  assert.deepEqual(uploadFolders(serverTmp), before);
 });
 
 test("refuses an upload that can't be read or has no files", async () => {
@@ -408,8 +439,8 @@ test("refuses an upload that can't be read or has no files", async () => {
 
 test("refuses an upload while a run is going", async () => {
   const slowDir = mkdtempSync(join(tmpdir(), "pacenote-serve-slow-"));
-  const before = uploadFolders();
   const slow = await startServer(slowDir, SLOW_CLAUDE);
+  const before = uploadFolders(slow.tmp);
   try {
     const first = await postUpload(
       slow.port,
@@ -418,10 +449,8 @@ test("refuses an upload while a run is going", async () => {
     assert.equal(first.status, 200);
     const reader = first.body!.getReader();
     // Wait for the plan step, so the run is surely going
-    let seen = "";
-    while (!seen.includes('"plan"'))
-      seen += new TextDecoder().decode((await reader.read()).value);
-    const folders = uploadFolders();
+    await waitForPlan(reader);
+    const folders = uploadFolders(slow.tmp);
     const [runFolder] = [...folders].filter((f) => !before.has(f));
     const second = await postUpload(
       slow.port,
@@ -432,7 +461,7 @@ test("refuses an upload while a run is going", async () => {
       await second.text(),
       "A sync is running. Add the files when it is done.",
     );
-    assert.deepEqual(uploadFolders(), folders);
+    assert.deepEqual(uploadFolders(slow.tmp), folders);
     const state = await (
       await fetch(`http://127.0.0.1:${slow.port}/api/sync`)
     ).json();
@@ -449,9 +478,9 @@ test("refuses an upload while a run is going", async () => {
       false,
       "the run is stopped with the server",
     );
-    assert.deepEqual(uploadFolders(), before);
+    assert.deepEqual(uploadFolders(slow.tmp), before);
   } finally {
-    slow.process.kill();
+    await stopServer(slow.process);
     rmSync(slowDir, { recursive: true, force: true });
   }
 });
@@ -465,18 +494,18 @@ const isRunning = (folder: string) =>
 for (const signal of ["SIGKILL", "SIGHUP"] as const)
   test(`stops the run when the server gets ${signal}`, async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "pacenote-serve-stop-"));
-    const before = uploadFolders();
     const slow = await startServer(dataDir, SLOW_CLAUDE);
+    const before = uploadFolders(slow.tmp);
     try {
       const res = await postUpload(
         slow.port,
         uploadForm([["run.fit", runFit()]]),
       );
       const reader = res.body!.getReader();
-      let seen = "";
-      while (!seen.includes('"plan"'))
-        seen += new TextDecoder().decode((await reader.read()).value);
-      const [runFolder] = [...uploadFolders()].filter((f) => !before.has(f));
+      await waitForPlan(reader);
+      const [runFolder] = [...uploadFolders(slow.tmp)].filter(
+        (f) => !before.has(f),
+      );
       assert.ok(runFolder);
       assert.ok(isRunning(slow.bin), "the fake claude is running");
       const exited = new Promise((resolve) => slow.process.on("exit", resolve));
@@ -490,9 +519,9 @@ for (const signal of ["SIGKILL", "SIGHUP"] as const)
         await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(isRunning(runFolder), false, "the run is stopped");
       assert.equal(isRunning(slow.bin), false, "claude is stopped");
-      assert.deepEqual(uploadFolders(), before);
+      assert.deepEqual(uploadFolders(slow.tmp), before);
     } finally {
-      slow.process.kill("SIGKILL");
+      await stopServer(slow.process);
       rmSync(dataDir, { recursive: true, force: true });
     }
   });
@@ -503,7 +532,7 @@ test("refuses a chunked body over the cap", async () => {
     PACENOTE_MAX_UPLOAD_BYTES: "1000",
   });
   try {
-    const folders = uploadFolders();
+    const folders = uploadFolders(small.tmp);
     const chunk = new Uint8Array(400);
     let sent = 0;
     const body = new ReadableStream({
@@ -523,9 +552,9 @@ test("refuses a chunked body over the cap", async () => {
     } as RequestInit);
     assert.equal(res.status, 413);
     assert.match(await res.text(), /larger than 200 MB/);
-    assert.deepEqual(uploadFolders(), folders);
+    assert.deepEqual(uploadFolders(small.tmp), folders);
   } finally {
-    small.process.kill();
+    await stopServer(small.process);
     rmSync(smallDir, { recursive: true, force: true });
   }
 });
@@ -540,7 +569,7 @@ test("shows a file name that is only a folder as a number", async () => {
 });
 
 test("refuses more than 200 MB", async () => {
-  const folders = uploadFolders();
+  const folders = uploadFolders(up.tmp);
   const res = await callOn(
     up.port,
     "POST",
@@ -554,7 +583,7 @@ test("refuses more than 200 MB", async () => {
   ).catch(() => null);
   assert.equal(res?.status, 413);
   assert.match(res?.body ?? "", /larger than 200 MB/);
-  assert.deepEqual(uploadFolders(), folders);
+  assert.deepEqual(uploadFolders(up.tmp), folders);
 });
 
 test("stores a file under a number, whatever its name", async () => {
@@ -573,11 +602,11 @@ test("stores a file under a number, whatever its name", async () => {
 });
 
 test("removes the upload folder when the run ends", async () => {
-  const folders = uploadFolders();
+  const folders = uploadFolders(up.tmp);
   await (
     await postUpload(up.port, uploadForm([["a.txt", new Uint8Array(1)]]))
   ).text();
-  assert.deepEqual(uploadFolders(), folders);
+  assert.deepEqual(uploadFolders(up.tmp), folders);
 });
 
 test("GET /api/sync says which run is going", async () => {
