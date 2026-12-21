@@ -25,6 +25,7 @@ import {
   writeIndex,
 } from "./data-dir.ts";
 import { scanFit } from "./fit-scan.ts";
+import { findStored, secondsOf } from "./merge.ts";
 import { runPlanStep } from "./coach.ts";
 import { syncHealth } from "./health.ts";
 import { type ApiActivity, GarminApi, HttpError } from "./garmin-api.ts";
@@ -140,17 +141,14 @@ export async function syncWith(
 /** Refreshes the summaries, stores missing recordings and fills missing best times */
 async function activitiesStep(api: SyncApi, out: string, report: Report) {
   const status = (text: string) => report({ type: "status", text });
-  const known = new Map(
-    readIndex(out).map((activity) => [activity.id, activity]),
-  );
-  const before = JSON.stringify([...known.values()]);
+  const activities = readIndex(out);
+  const before = JSON.stringify(activities);
   status("Loading the activity list");
   const remote = await api.activities();
   status(
-    `${count(remote.length, "activity", "activities")} on Garmin Connect, ${known.size} here`,
+    `${count(remote.length, "activity", "activities")} on Garmin Connect, ${activities.length} here`,
   );
-  const { todo, added } = mergeRemote(known, remote, out);
-  const activities = [...known.values()];
+  const { todo, added } = mergeRemote(activities, remote, out);
   const recordings = await saveRecordings(api, out, activities, todo, report);
   fillMissingBestTimes(out, activities, report);
   writeIndex(out, activities);
@@ -158,11 +156,12 @@ async function activitiesStep(api: SyncApi, out: string, report: Report) {
 }
 
 /**
- * Merges the API summaries into `known`. Returns the activities that need a
- * recording: new ones, and known ones whose file is missing from data/fit/.
+ * Merges the API summaries into `activities`. Returns the activities that need a
+ * recording: new ones, ones that just got their Garmin id and have none, and
+ * stored ones whose file is missing from data/fit/.
  */
 function mergeRemote(
-  known: Map<number, Summary>,
+  activities: Summary[],
   remote: ApiActivity[],
   out: string,
 ) {
@@ -170,30 +169,47 @@ function mergeRemote(
   let added = 0;
   for (const raw of remote) {
     const fresh = summarize(raw);
-    const old = known.get(fresh.id);
+    const old = findStored(
+      activities,
+      "garmin",
+      String(raw.activityId),
+      fresh.start,
+      secondsOf(fresh),
+    );
     if (!old) {
-      known.set(fresh.id, fresh);
+      activities.push(fresh);
       todo.push([fresh, raw]);
       added++;
-    } else {
-      updateSummary(old, fresh);
-      if (old.track && !existsSync(fitPath(out, old.id))) todo.push([old, raw]);
+      continue;
     }
+    const matched = !old.sourceIds.garmin;
+    updateSummary(old, fresh);
+    if (
+      (matched && !old.track) ||
+      (old.track && !existsSync(fitPath(out, old.id)))
+    )
+      todo.push([old, raw]);
   }
   return { todo, added };
 }
 
-/** Copies `fresh` into `old`. Keeps what the API lacks (VO2 max, sport, recording flags) and the export's finer HR zones. */
+/**
+ * Copies `fresh` into `old`, which keeps its id. Keeps what the API lacks (VO2
+ * max, sport, recording flags) and the export's finer HR zones.
+ */
 function updateSummary(old: Summary, fresh: Summary) {
+  const keep = ["id", "source", "sourceIds", "vo2", "track", "gps"];
   for (const [key, value] of Object.entries(fresh) as [
     keyof Summary,
     unknown,
   ][]) {
-    if (["vo2", "track", "gps"].includes(key)) continue;
+    if (keep.includes(key)) continue;
     if (value == null || value === "" || (key === "zones" && old.zones))
       continue;
     (old as unknown as Record<string, unknown>)[key] = value;
   }
+  old.source = "garmin";
+  old.sourceIds.garmin = fresh.sourceIds.garmin;
 }
 
 /** Stores the recording of each `todo` activity. Returns how many it stored. */
@@ -231,7 +247,7 @@ async function saveRecording(
     ? [new Uint8Array(readFileSync(path))]
     : raw.manualActivity
       ? []
-      : await api.fitFiles(activity.id);
+      : await api.fitFiles(Number(activity.sourceIds.garmin));
   for (const data of files) {
     const scan = scanFit(data);
     if (saveFit(out, activity, data, scan)) {
