@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -8,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { afterEach, before, beforeEach, test } from "node:test";
 import { zipSync } from "fflate";
 import type { Summary, SyncEvent } from "../src/data-format.ts";
@@ -190,4 +191,76 @@ test("an empty upload says so", async () => {
   const { text, changed } = await go();
   assert.equal(text, "No files were added");
   assert.ok(!changed);
+});
+
+test("reads a .FIT file in upper case", async () => {
+  upload([["RUN.FIT", run(0)]]);
+  const { text } = await go();
+  assert.match(text, /^1 new activity/);
+});
+
+test("reports a Reading event for each file", async () => {
+  upload([
+    ["a.fit", run(0)],
+    ["b.txt", bytes("x")],
+  ]);
+  const { events } = await go();
+  const progress = events.flatMap((e) =>
+    e.type === "progress" ? [[e.done, e.total, e.text]] : [],
+  );
+  assert.deepEqual(progress.slice(0, 2), [
+    [1, 2, "Reading a.fit"],
+    [2, 2, "Reading b.txt"],
+  ]);
+});
+
+test("a names.json that cannot be read is an error", async () => {
+  upload([]);
+  for (const text of ["not json", '{"a":1}', "[1, 2]"]) {
+    writeFileSync(join(dir, UPLOAD_NAMES), text);
+    await assert.rejects(go(), /The upload could not be read\./);
+  }
+});
+
+/** sync.ts --upload as a child process that cannot reach Claude Code */
+function sync(dir: string) {
+  const empty = mkdtempSync(join(tmpdir(), "upload-env-"));
+  try {
+    return spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "..", "server", "sync.ts"),
+        "--upload",
+        dir,
+        "--out",
+        out,
+      ],
+      {
+        env: {
+          PATH: [empty, dirname(process.execPath)].join(delimiter),
+          HOME: empty,
+        },
+        encoding: "utf8",
+      },
+    );
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+}
+
+test("sync.ts --upload removes the upload folder afterwards", () => {
+  upload([["a.fit", run(0)]]);
+  const result = sync(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1 new activity/);
+  assert.ok(!existsSync(dir));
+});
+
+test("sync.ts --upload removes the upload folder when the run fails", () => {
+  upload([["a.fit", run(0)]]);
+  writeFileSync(join(dir, UPLOAD_NAMES), "not json");
+  const result = sync(dir);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /The upload could not be read\./);
+  assert.ok(!existsSync(dir));
 });

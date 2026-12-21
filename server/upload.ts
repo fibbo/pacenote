@@ -4,10 +4,10 @@ import { basename, extname, join } from "node:path";
 import { unzipSync } from "fflate";
 import type { SyncEvent } from "../src/data-format.ts";
 import { type Day, todayLocal } from "../src/days.ts";
-import { readIndex, writeIndex } from "./data-dir.ts";
+import { readIndex, UserError, writeIndex } from "./data-dir.ts";
 import { scanFit } from "./fit-scan.ts";
 import { addFitActivities } from "./merge.ts";
-import { fillMissingBestTimes, planStep } from "./sync.ts";
+import { fillMissingBestTimes, planStep } from "./run-steps.ts";
 
 /** The upload folder: files named 1, 2, ... with their extension, and names.json, an array of the original names in the same order. */
 export const UPLOAD_NAMES = "names.json";
@@ -22,15 +22,22 @@ const isMacJunk = (path: string) =>
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
+function readNames(dir: string): string[] {
+  try {
+    const names = JSON.parse(readFileSync(join(dir, UPLOAD_NAMES), "utf8"));
+    if (Array.isArray(names) && names.every((n) => typeof n === "string"))
+      return names;
+  } catch {}
+  throw new UserError("The upload could not be read.");
+}
+
 export async function uploadRun(
   out: string,
   dir: string,
   report: (e: SyncEvent) => void,
   options: { today?: Day; bin?: string | null },
 ): Promise<void> {
-  const names: string[] = JSON.parse(
-    readFileSync(join(dir, UPLOAD_NAMES), "utf8"),
-  );
+  const names = readNames(dir);
   if (!names.length) {
     report({ type: "done", text: "No files were added", changed: false });
     return;

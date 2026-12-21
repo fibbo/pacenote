@@ -8,17 +8,15 @@
 // on an empty data/ folder. It then asks Claude Code to update the training
 // plan. With --only plan it does just that. With --upload <dir> it adds the
 // activities of the uploaded files in <dir> instead (see upload.ts) and removes
-// <dir>. When the server starts it as a child process, it
-// sends its progress as SyncEvent messages instead of printing it.
+// <dir>. When the server starts it as a child process, it sends its progress as
+// SyncEvent messages instead of printing it.
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { Summary, SyncEvent } from "../src/data-format.ts";
 import { type Day, todayLocal } from "../src/days.ts";
 import {
   DATA_DIR,
-  fillBestEfforts,
   fitPath,
-  missingBestEfforts,
   readHealth,
   readIndex,
   round,
@@ -29,6 +27,14 @@ import {
 import { scanFit } from "./fit-scan.ts";
 import { findStored, secondsOf } from "./merge.ts";
 import { runPlanStep } from "./coach.ts";
+import {
+  count,
+  dateOf,
+  fillMissingBestTimes,
+  planStep,
+  type PlanOptions,
+  type Report,
+} from "./run-steps.ts";
 import { syncHealth } from "./health.ts";
 import { type ApiActivity, GarminApi, HttpError } from "./garmin-api.ts";
 import { garminKey } from "./settings.ts";
@@ -39,9 +45,6 @@ export type SyncApi = Pick<
   GarminApi,
   "activities" | "fitFiles" | "dailySummary" | "hrvDays" | "vo2maxDays"
 >;
-
-type Report = (event: SyncEvent) => void;
-type PlanOptions = Omit<Parameters<typeof runPlanStep>[2], "force">;
 
 /** "2026-10-27 11:50:41" -> ms, reading it as UTC. For the local time this gives the wall clock, like the export. */
 const asUtcMs = (s: string) => Date.parse(`${s.replace(" ", "T")}Z`);
@@ -99,9 +102,6 @@ function summarize(raw: ApiActivity): Summary {
   };
 }
 
-const count = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
-
 async function sync(out: string, report: Report) {
   const key = garminKey(out);
   if (!key)
@@ -112,9 +112,6 @@ async function sync(out: string, report: Report) {
   status("Connecting to Garmin Connect");
   await syncWith(await GarminApi.connect(key, status), out, report, {});
 }
-
-const dateOf = (activity: Summary) =>
-  new Date(activity.local).toISOString().slice(0, 10);
 
 /** Syncs activities and health with `api`, then runs the plan step. */
 export async function syncWith(
@@ -270,27 +267,6 @@ async function saveRecording(
   return false;
 }
 
-export function fillMissingBestTimes(
-  out: string,
-  activities: Summary[],
-  report: Report,
-) {
-  const missing = missingBestEfforts(activities).length;
-  if (!missing) return;
-  report({
-    type: "status",
-    text: `Computing best times for ${count(missing, "older activity", "older activities")}`,
-  });
-  fillBestEfforts(out, activities, (done, total, activity) =>
-    report({
-      type: "progress",
-      done,
-      total,
-      text: `Best times: ${dateOf(activity)} ${activity.name}`,
-    }),
-  );
-}
-
 /** What the sync did, without the plan step */
 function summaryText(
   activities: { added: number; recordings: number; changed: boolean },
@@ -308,28 +284,6 @@ function summaryText(
   return health.failure === null
     ? `${activityText ?? (health.changed ? "Health data updated" : "Everything is up to date")}, health up to ${today}`
     : `${activityText ?? "No new activities"}. Health not updated: ${health.failure}`;
-}
-
-/** Runs the plan step. A failure is returned as its message. */
-export async function planStep(
-  out: string,
-  report: Report,
-  options: PlanOptions,
-) {
-  let failure = "";
-  const result = await runPlanStep(
-    out,
-    (event) => {
-      if (event.type === "plan" && event.state === "failed")
-        failure = event.text;
-      report(event);
-    },
-    { ...options, force: false },
-  );
-  return {
-    updated: result === "updated",
-    failure: result === "failed" ? failure : null,
-  };
 }
 
 /** Syncs health. A failure is returned instead of thrown, so the sync and the plan step still go on. */
