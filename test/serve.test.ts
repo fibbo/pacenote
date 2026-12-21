@@ -7,7 +7,6 @@ import {
   rmSync,
   statSync,
   symlinkSync,
-  chmodSync,
   readdirSync,
   writeFileSync,
 } from "node:fs";
@@ -81,6 +80,7 @@ const putSettings = (body: string, headers: Record<string, string>) =>
 async function startServer(
   data: string,
   bin?: string,
+  extraEnv: NodeJS.ProcessEnv = {},
 ): Promise<{ port: number; process: ChildProcess }> {
   const home = mkdtempSync(join(tmpdir(), "pacenote-home-"));
   const path = mkdtempSync(join(tmpdir(), "pacenote-path-"));
@@ -91,6 +91,7 @@ async function startServer(
     PACENOTE_DATA_DIR: data,
     PATH: path,
     HOME: home,
+    ...extraEnv,
   };
   delete env.GARMIN_API_KEY;
   const serverPort = await freePort();
@@ -406,8 +407,8 @@ test("refuses an upload that can't be read or has no files", async () => {
 });
 
 test("refuses an upload while a run is going", async () => {
-  chmodSync(SLOW_CLAUDE, 0o755);
   const slowDir = mkdtempSync(join(tmpdir(), "pacenote-serve-slow-"));
+  const before = uploadFolders();
   const slow = await startServer(slowDir, SLOW_CLAUDE);
   try {
     const first = await postUpload(
@@ -421,6 +422,7 @@ test("refuses an upload while a run is going", async () => {
     while (!seen.includes('"plan"'))
       seen += new TextDecoder().decode((await reader.read()).value);
     const folders = uploadFolders();
+    const [runFolder] = [...folders].filter((f) => !before.has(f));
     const second = await postUpload(
       slow.port,
       uploadForm([["other.fit", runFit(1)]]),
@@ -436,10 +438,70 @@ test("refuses an upload while a run is going", async () => {
     ).json();
     assert.deepEqual(state, { running: true, kind: "upload" });
     await reader.cancel();
+    const exited = new Promise((resolve) => slow.process.on("exit", resolve));
+    slow.process.kill();
+    await exited;
+    assert.ok(runFolder);
+    for (let tries = 0; tries < 50 && isRunning(runFolder); tries++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(
+      isRunning(runFolder),
+      false,
+      "the run is stopped with the server",
+    );
+    assert.deepEqual(uploadFolders(), before);
   } finally {
     slow.process.kill();
     rmSync(slowDir, { recursive: true, force: true });
   }
+});
+
+/** Whether a process was started with this upload folder in its arguments */
+const isRunning = (folder: string) =>
+  spawnSync("ps", ["-axo", "command"], { encoding: "utf8" }).stdout.includes(
+    folder,
+  );
+
+test("refuses a chunked body over the cap", async () => {
+  const smallDir = mkdtempSync(join(tmpdir(), "pacenote-serve-small-"));
+  const small = await startServer(smallDir, undefined, {
+    PACENOTE_MAX_UPLOAD_BYTES: "1000",
+  });
+  try {
+    const folders = uploadFolders();
+    const chunk = new Uint8Array(400);
+    let sent = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (sent++ < 5) controller.enqueue(chunk);
+        else controller.close();
+      },
+    });
+    const res = await fetch(`http://127.0.0.1:${small.port}/api/upload`, {
+      method: "POST",
+      headers: {
+        Origin: `http://127.0.0.1:${small.port}`,
+        "Content-Type": "multipart/form-data; boundary=x",
+      },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    assert.equal(res.status, 413);
+    assert.match(await res.text(), /larger than 200 MB/);
+    assert.deepEqual(uploadFolders(), folders);
+  } finally {
+    small.process.kill();
+    rmSync(smallDir, { recursive: true, force: true });
+  }
+});
+
+test("shows a file name that is only a folder as a number", async () => {
+  const res = await postUpload(
+    up.port,
+    uploadForm([["folder/", new Uint8Array(1)]]),
+  );
+  const last = (await events(res)).at(-1);
+  assert.match(String(last?.text), /file 1 \(not a \.fit or \.zip file\)/);
 });
 
 test("refuses more than 200 MB", async () => {

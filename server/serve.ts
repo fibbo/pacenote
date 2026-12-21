@@ -11,7 +11,7 @@
 // asks the chosen coach for a tiny answer, to check that it works. POST /api/workout
 // sends a planned session to the watch through Claude Code, one at a time.
 // GET and PUT /api/settings show and change the keys, which never leave the server.
-import { execFile, fork } from "node:child_process";
+import { type ChildProcess, execFile, fork } from "node:child_process";
 import {
   createReadStream,
   mkdtempSync,
@@ -80,6 +80,9 @@ type RunKind = "sync" | "plan" | "upload";
 
 interface SyncRun {
   kind: RunKind;
+  child: ChildProcess;
+  /** Runs once when the run ends or the server stops */
+  onEnd?: () => void;
   events: SyncEvent[];
   listeners: Set<(event: SyncEvent | null) => void>;
 }
@@ -93,7 +96,17 @@ function logLine(event: SyncEvent): string {
 }
 
 function startSync(kind: RunKind, args: string[], onEnd?: () => void): SyncRun {
-  const run: SyncRun = { kind, events: [], listeners: new Set() };
+  const child = fork(join(import.meta.dirname, "sync.ts"), args, {
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+    detached: true,
+  });
+  const run: SyncRun = {
+    kind,
+    child,
+    onEnd,
+    events: [],
+    listeners: new Set(),
+  };
   current = run;
   const emit = (event: SyncEvent | null) => {
     if (event) {
@@ -102,9 +115,6 @@ function startSync(kind: RunKind, args: string[], onEnd?: () => void): SyncRun {
     }
     run.listeners.forEach((listener) => listener(event));
   };
-  const child = fork(join(import.meta.dirname, "sync.ts"), args, {
-    stdio: ["ignore", "inherit", "inherit", "ipc"],
-  });
   child.on("message", (event: SyncEvent) => emit(event));
   child.on("error", (error) => console.error(error));
   child.on("close", (code) => {
@@ -117,7 +127,7 @@ function startSync(kind: RunKind, args: string[], onEnd?: () => void): SyncRun {
         text: `The sync stopped unexpectedly (exit code ${code}). The terminal running the server shows the details.`,
       });
     current = null;
-    onEnd?.();
+    run.onEnd?.();
     emit(null);
   });
   console.log(`Run started (${kind})`);
@@ -406,16 +416,17 @@ async function sendToWatch(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
-const MAX_UPLOAD = 200 * 1024 * 1024;
+const MAX_UPLOAD =
+  Number(process.env.PACENOTE_MAX_UPLOAD_BYTES) || 200 * 1024 * 1024;
 const MAX_NAME = 200;
 const UPLOAD_BUSY = "A sync is running. Add the files when it is done.";
 
 class TooLarge extends Error {}
 
-/** The request body, with an error thrown once it goes over the cap */
+/** The request body, with an error thrown once it goes over the cap. The request stays open, so the 413 can still be sent. */
 async function* capped(req: IncomingMessage) {
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
     if (size > MAX_UPLOAD) throw new TooLarge();
     yield chunk;
@@ -464,21 +475,24 @@ async function handleUpload(
   }
   const files = form.getAll("files").filter((f) => f instanceof File);
   if (!files.length) return send(res, 400, "No files were sent");
-  const data = await Promise.all(files.map((f) => f.arrayBuffer()));
-  // No await from here on, so two uploads can't both start a run
-  if (current) return send(res, 409, UPLOAD_BUSY);
   const dir = mkdtempSync(join(tmpdir(), "pacenote-upload-"));
   try {
-    const names = files.map((f) =>
-      f.name.split(/[/\\]/).pop()!.slice(0, MAX_NAME),
+    const names = files.map(
+      (file, index) =>
+        file.name.split(/[/\\]/).pop()!.slice(0, MAX_NAME) ||
+        `file ${index + 1}`,
     );
-    files.forEach((file, index) =>
+    for (const [index, file] of files.entries())
       writeFileSync(
         join(dir, `${index + 1}${uploadExtension(file.name)}`),
-        new Uint8Array(data[index]),
-      ),
-    );
+        new Uint8Array(await file.arrayBuffer()),
+      );
     writeFileSync(join(dir, UPLOAD_NAMES), JSON.stringify(names));
+    // No await from here to the start of the run, so two uploads can't both start one
+    if (current) {
+      rmSync(dir, { recursive: true, force: true });
+      return send(res, 409, UPLOAD_BUSY);
+    }
     const run = startSync("upload", ["--upload", dir], () =>
       rmSync(dir, { recursive: true, force: true }),
     );
@@ -560,6 +574,21 @@ try {
   if (!(error instanceof UserError)) throw error;
   console.error(error.message);
 }
+/** Stops the run and the processes it started, so nothing keeps writing after the server is gone. */
+function stopRun() {
+  const run = current;
+  current = null;
+  if (!run) return;
+  try {
+    process.kill(-run.child.pid!, "SIGTERM");
+  } catch {
+    // already gone
+  }
+  run.onEnd?.();
+}
+process.on("exit", stopRun);
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => process.exit(0));
 server.listen(port, "127.0.0.1", () => {
   console.log(`Pacenote is running on ${url}`);
   console.log("Press Ctrl+C to stop.");
