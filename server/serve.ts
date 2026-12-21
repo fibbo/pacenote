@@ -1,16 +1,8 @@
-// Serves Pacenote on http://localhost:8000 and runs the sync when the page asks.
+// Serves Pacenote on http://localhost:8000, only to 127.0.0.1, with the API the page uses.
+// One run goes at a time (a sync, a plan update or adding uploaded .fit and .zip files), and each request for it streams its SyncEvents as JSON lines.
+// The keys in the settings never leave the server.
 //
 // Usage: npm run serve [-- --port 8000 --open]
-//
-// Only listens on 127.0.0.1. GET /api/sync says whether a run is going and of
-// which kind. POST /api/sync starts a sync, unless a run is going already, and
-// streams its SyncEvents as JSON lines until it ends. POST /api/sync?only=plan
-// runs just the plan update. POST /api/upload takes .fit and .zip files as
-// multipart/form-data, adds their activities in a run and streams it the same
-// way. POST /api/coach saves the notes for the coach. POST /api/coach/test
-// asks the chosen coach for a tiny answer, to check that it works. POST /api/workout
-// sends a planned session to the watch through Claude Code, one at a time.
-// GET and PUT /api/settings show and change the keys, which never leave the server.
 import { type ChildProcess, execFile, fork } from "node:child_process";
 import {
   createReadStream,
@@ -29,7 +21,12 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { Readable } from "node:stream";
 import { parseArgs } from "node:util";
-import type { SyncEvent } from "../src/data-format.ts";
+import {
+  RUN_KIND_HEADER,
+  type RunKind,
+  type SyncEvent,
+  UPLOAD_BUSY,
+} from "../src/data-format.ts";
 import { todayLocal } from "../src/days.ts";
 import {
   ClaudeError,
@@ -76,8 +73,6 @@ const url = `http://localhost:${port}/`;
 /** Other host names could point here through DNS rebinding, so only these are served. */
 const HOSTS = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 
-type RunKind = "sync" | "plan" | "upload";
-
 interface SyncRun {
   kind: RunKind;
   child: ChildProcess;
@@ -95,10 +90,13 @@ function logLine(event: SyncEvent): string {
   return event.type === "saved" ? "Saved" : event.text;
 }
 
+/** A group of its own lets stopRun stop the run with all it started. Windows has no process groups. */
+const DETACHED = process.platform !== "win32";
+
 function startSync(kind: RunKind, args: string[], onEnd?: () => void): SyncRun {
   const child = fork(join(import.meta.dirname, "sync.ts"), args, {
     stdio: ["ignore", "inherit", "inherit", "ipc"],
-    detached: true,
+    detached: DETACHED,
   });
   const run: SyncRun = {
     kind,
@@ -138,6 +136,7 @@ function streamSync(res: ServerResponse, run: SyncRun) {
   res.writeHead(200, {
     "Content-Type": "application/x-ndjson",
     "Cache-Control": "no-store",
+    [RUN_KIND_HEADER]: run.kind,
   });
   const write = (event: SyncEvent | null) => {
     if (event) res.write(`${JSON.stringify(event)}\n`);
@@ -416,10 +415,13 @@ async function sendToWatch(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
-const MAX_UPLOAD =
-  Number(process.env.PACENOTE_MAX_UPLOAD_BYTES) || 200 * 1024 * 1024;
+const MB = 1024 * 1024;
+// PACENOTE_MAX_UPLOAD_BYTES sets a smaller cap in tests
+const MAX_UPLOAD = Number(process.env.PACENOTE_MAX_UPLOAD_BYTES) || 200 * MB;
+const capText =
+  MAX_UPLOAD < MB ? `${MAX_UPLOAD} bytes` : `${Math.floor(MAX_UPLOAD / MB)} MB`;
+const TOO_LARGE = `The files are larger than ${capText} together. Add them in smaller groups.`;
 const MAX_NAME = 200;
-const UPLOAD_BUSY = "A sync is running. Add the files when it is done.";
 
 class TooLarge extends Error {}
 
@@ -433,15 +435,18 @@ async function* capped(req: IncomingMessage) {
   }
 }
 
-function tooLarge(res: ServerResponse, req: IncomingMessage) {
-  res.writeHead(413, {
+/** Answers without reading the rest of the body, and closes the connection so the browser stops sending it */
+function refuse(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  text: string,
+) {
+  res.writeHead(status, {
     "Content-Type": "text/plain; charset=utf-8",
     Connection: "close",
   });
-  res.end(
-    "The files are larger than 200 MB together. Add them in smaller groups.",
-    () => req.destroy(),
-  );
+  res.end(text, () => req.destroy());
 }
 
 const uploadExtension = (name: string) => {
@@ -454,9 +459,9 @@ async function handleUpload(
   res: ServerResponse,
   host: string,
 ) {
-  if (current) return send(res, 409, UPLOAD_BUSY);
+  if (current) return refuse(req, res, 409, UPLOAD_BUSY[current.kind]);
   if (Number(req.headers["content-length"]) > MAX_UPLOAD)
-    return tooLarge(res, req);
+    return refuse(req, res, 413, TOO_LARGE);
   let form: FormData;
   try {
     form = await new Request(`http://${host}/api/upload`, {
@@ -470,7 +475,7 @@ async function handleUpload(
       error instanceof TooLarge ||
       (error instanceof Error && error.cause instanceof TooLarge)
     )
-      return tooLarge(res, req);
+      return refuse(req, res, 413, TOO_LARGE);
     return send(res, 400, "The upload could not be read");
   }
   const files = form.getAll("files").filter((f) => f instanceof File);
@@ -488,10 +493,12 @@ async function handleUpload(
         new Uint8Array(await file.arrayBuffer()),
       );
     writeFileSync(join(dir, UPLOAD_NAMES), JSON.stringify(names));
-    // No await from here to the start of the run, so two uploads can't both start one
-    if (current) {
+    // No await from here to the start of the run, so two uploads can't both start one.
+    // A run may have started during the awaits, which TypeScript does not see.
+    const going = current as SyncRun | null;
+    if (going) {
       rmSync(dir, { recursive: true, force: true });
-      return send(res, 409, UPLOAD_BUSY);
+      return send(res, 409, UPLOAD_BUSY[going.kind]);
     }
     const run = startSync("upload", ["--upload", dir], () =>
       rmSync(dir, { recursive: true, force: true }),
@@ -588,7 +595,8 @@ function stopRun() {
   current = null;
   if (!run) return;
   try {
-    process.kill(-run.child.pid!, "SIGTERM");
+    if (DETACHED) process.kill(-run.child.pid!, "SIGTERM");
+    else run.child.kill();
   } catch {
     // already gone
   }

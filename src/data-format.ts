@@ -289,6 +289,19 @@ export type SyncEvent =
       text: string;
     };
 
+/** What the server runs: a sync, only the plan update, or adding uploaded files */
+export type RunKind = "sync" | "plan" | "upload";
+
+/** The response header that names the kind of the run being streamed */
+export const RUN_KIND_HEADER = "X-Pacenote-Run";
+
+/** Why files can't be added during a run of each kind */
+export const UPLOAD_BUSY: Record<RunKind, string> = {
+  sync: "A sync is running. Add the files when it is done.",
+  plan: "The plan is being updated. Add the files when it is done.",
+  upload: "Files are being added. Add these when they are done.",
+};
+
 /** A secret as the page sees it: whether it is set and its last 4 characters */
 export type SecretView = { set: false } | { set: true; last4: string };
 

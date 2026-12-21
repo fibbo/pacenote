@@ -11,7 +11,7 @@ import {
   readdirSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, request } from "node:http";
+import { createServer, type IncomingHttpHeaders, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -55,7 +55,7 @@ function callOn(
   path: string,
   headers: Record<string, string> = {},
   body?: string,
-): Promise<{ status: number; body: string }> {
+): Promise<{ status: number; body: string; headers: IncomingHttpHeaders }> {
   return new Promise((resolve, reject) => {
     const req = request(
       { host: "127.0.0.1", port, method, path, headers },
@@ -64,7 +64,11 @@ function callOn(
         res.setEncoding("utf8");
         res.on("data", (chunk) => (text += chunk));
         res.on("end", () =>
-          resolve({ status: res.statusCode ?? 0, body: text }),
+          resolve({
+            status: res.statusCode ?? 0,
+            body: text,
+            headers: res.headers,
+          }),
         );
       },
     );
@@ -447,6 +451,7 @@ test("refuses an upload while a run is going", async () => {
       uploadForm([["run.fit", runFit()]]),
     );
     assert.equal(first.status, 200);
+    assert.equal(first.headers.get("X-Pacenote-Run"), "upload");
     const reader = first.body!.getReader();
     // Wait for the plan step, so the run is surely going
     await waitForPlan(reader);
@@ -459,8 +464,13 @@ test("refuses an upload while a run is going", async () => {
     assert.equal(second.status, 409);
     assert.equal(
       await second.text(),
-      "A sync is running. Add the files when it is done.",
+      "Files are being added. Add these when they are done.",
     );
+    // Closed, so the browser stops sending the body
+    const early = await refuseEarly(slow.port);
+    assert.equal(early.status, 409);
+    assert.match(early.body, /^Files are being added\./);
+    assert.equal(early.headers.connection, "close");
     assert.deepEqual(uploadFolders(slow.tmp), folders);
     const state = await (
       await fetch(`http://127.0.0.1:${slow.port}/api/sync`)
@@ -479,6 +489,45 @@ test("refuses an upload while a run is going", async () => {
       "the run is stopped with the server",
     );
     assert.deepEqual(uploadFolders(slow.tmp), before);
+  } finally {
+    await stopServer(slow.process);
+    rmSync(slowDir, { recursive: true, force: true });
+  }
+});
+
+/** An upload that says it is 100 MB but sends a few bytes, so only an answer before the body can arrive */
+const refuseEarly = (serverPort: number) =>
+  callOn(
+    serverPort,
+    "POST",
+    "/api/upload",
+    {
+      Origin: `http://127.0.0.1:${serverPort}`,
+      "Content-Type": "multipart/form-data; boundary=x",
+      "Content-Length": String(100 * 1024 * 1024),
+    },
+    "tiny",
+  );
+
+test("refuses an upload while the plan is being updated", async () => {
+  const slowDir = mkdtempSync(join(tmpdir(), "pacenote-serve-slow-"));
+  const slow = await startServer(slowDir, SLOW_CLAUDE);
+  try {
+    const plan = await fetch(
+      `http://127.0.0.1:${slow.port}/api/sync?only=plan`,
+      { method: "POST", headers: { Origin: `http://127.0.0.1:${slow.port}` } },
+    );
+    assert.equal(plan.headers.get("X-Pacenote-Run"), "plan");
+    const reader = plan.body!.getReader();
+    await waitForPlan(reader);
+    const res = await refuseEarly(slow.port);
+    assert.equal(res.status, 409);
+    assert.equal(res.headers.connection, "close");
+    assert.equal(
+      res.body,
+      "The plan is being updated. Add the files when it is done.",
+    );
+    await reader.cancel();
   } finally {
     await stopServer(slow.process);
     rmSync(slowDir, { recursive: true, force: true });
@@ -551,7 +600,7 @@ test("refuses a chunked body over the cap", async () => {
       duplex: "half",
     } as RequestInit);
     assert.equal(res.status, 413);
-    assert.match(await res.text(), /larger than 200 MB/);
+    assert.match(await res.text(), /larger than 1000 bytes/);
     assert.deepEqual(uploadFolders(small.tmp), folders);
   } finally {
     await stopServer(small.process);
