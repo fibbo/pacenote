@@ -172,6 +172,9 @@
             from any watch.
           </p>
           <div class="actions"><AddFiles onChange={load} /></div>
+          <p class="hint">
+            For a full Garmin export, use <code>npm run import</code>.
+          </p>
         {/if}
       </div>
     </div>
@@ -192,6 +195,10 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
+  }
+  .hint {
+    margin-top: 16px;
+    font-size: 0.9em;
   }
   .empty a.icon-btn {
     text-decoration: none;
