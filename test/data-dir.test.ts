@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import {
   readCoach,
-  readIndex,
-  UserError,
-  upgradeIndex,
   readHealth,
+  readIndex,
   readPlan,
+  upgradeIndex,
+  UserError,
   writeCoach,
   writeHealth,
   writePlan,
@@ -137,6 +137,12 @@ test("upgradeIndex writes once, and not for an empty folder", () => {
   writeIndexFile(2, [1]);
   assert.equal(upgradeIndex(dir), true);
   assert.equal(upgradeIndex(dir), false);
+});
+
+test("an unreadable index is a UserError and stays as it is", () => {
+  writeFileSync(join(dir, "index.json"), "{");
+  assert.throws(() => upgradeIndex(dir), UserError);
+  assert.equal(readFileSync(join(dir, "index.json"), "utf8"), "{");
 });
 
 test("a version 1 index is refused", () => {

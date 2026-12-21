@@ -36,6 +36,8 @@ beforeEach(() => {
   const run = (id: number, day: number) =>
     ({
       id,
+      source: "garmin",
+      sourceIds: { garmin: String(id) },
       name: "Run",
       type: "running",
       start: Date.UTC(2026, 11, day, 6),

@@ -55,15 +55,22 @@ export function writeAtomically(
   renameSync(`${path}.tmp`, path);
 }
 
+const unreadableIndex = (path: string, out: string) =>
+  `${path} can't be read. Import your export again, or move ${out} away and sync again.`;
+
 /** Rewrites a version 2 index.json as version 3, where every activity is from Garmin. Returns whether it wrote. */
 export function upgradeIndex(out: string) {
   const path = join(out, "index.json");
   if (!existsSync(path)) return false;
-  const index = JSON.parse(readFileSync(path, "utf8")) as {
-    version: number;
-    activities: Summary[];
-  };
+  let index: { version: number; activities: Summary[] };
+  try {
+    index = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw new UserError(unreadableIndex(path, out));
+  }
   if (index.version !== 2) return false;
+  if (!Array.isArray(index.activities))
+    throw new UserError(unreadableIndex(path, out));
   for (const activity of index.activities) {
     activity.source = "garmin";
     activity.sourceIds = { garmin: String(activity.id) };

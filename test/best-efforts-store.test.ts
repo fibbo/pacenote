@@ -37,6 +37,8 @@ function steady(speed: number, metres: number, from = 0, fromMetres = 0) {
 const summary = (o: Partial<Summary> = {}) =>
   ({
     id: 1,
+    source: "garmin",
+    sourceIds: { garmin: "1" },
     type: "running",
     start,
     elapsed: null,
