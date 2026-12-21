@@ -254,6 +254,18 @@ export function healthTiles(
 const hasValue = (values: (number | null)[]) =>
   values.some((value) => value != null);
 
+/** Whether there is anything to show at all, whatever the range */
+export function hasHealthData(
+  days: HealthDay[],
+  activities: Activity[],
+): boolean {
+  const fields = ["rhr", "hrv", "sleep", "bbWake", "vo2Run"] as const;
+  return (
+    hasLoad(activities) ||
+    days.some((day) => fields.some((field) => (day[field] ?? 0) > 0))
+  );
+}
+
 export function chartsWithData(
   series: HealthSeries,
   activities: Activity[],

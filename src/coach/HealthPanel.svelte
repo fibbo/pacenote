@@ -7,6 +7,7 @@
   import { coach } from "./coach-data.svelte";
   import {
     chartsWithData,
+    hasHealthData,
     healthSeries,
     healthTiles,
     type Range,
@@ -30,7 +31,12 @@
   );
 
   const shown = $derived(chartsWithData(series, app.activities));
+  const hasData = $derived(hasHealthData(coach.health, app.activities));
   const chartCount = $derived(Object.values(shown).filter(Boolean).length);
+
+  /** Columns the last tile takes so that it fills its row */
+  const lastSpan = (columns: number) =>
+    columns - ((tiles.length - 1) % columns);
 
   function hours(h: number) {
     const minutes = Math.round(h * 60);
@@ -38,7 +44,7 @@
   }
 </script>
 
-{#if tiles.length > 0 || Object.values(shown).some(Boolean)}
+{#if hasData}
   <div class="card">
     <div class="card-h">
       <h2>Health</h2>
@@ -56,6 +62,9 @@
           style:--cols-wide={Math.min(tiles.length, 6)}
           style:--cols-mid={Math.min(tiles.length, 3)}
           style:--cols-narrow={Math.min(tiles.length, 2)}
+          style:--span-wide={lastSpan(Math.min(tiles.length, 6))}
+          style:--span-mid={lastSpan(Math.min(tiles.length, 3))}
+          style:--span-narrow={lastSpan(Math.min(tiles.length, 2))}
         >
           {#each tiles as tile (tile.key)}
             <div class="tile">
@@ -69,50 +78,52 @@
         </div>
       </div>
     {/if}
-    <div
-      class="card-b charts"
-      style:--cols-wide={Math.min(chartCount, 4)}
-      style:--cols-mid={Math.min(chartCount, 2)}
-    >
-      {#if shown.rhr}
-        <HealthChart
-          name="Resting HR"
-          dates={series.dates}
-          values={series.rhr}
-          colorVar="--hr"
-          format={(v) => `${Math.round(v)} bpm`}
-        />
-      {/if}
-      {#if shown.hrv}
-        <HealthChart
-          name="HRV"
-          dates={series.dates}
-          values={series.hrv}
-          band={{ low: series.hrvLow, high: series.hrvHigh }}
-          colorVar="--cadence"
-          format={(v) => `${Math.round(v)} ms`}
-        />
-      {/if}
-      {#if shown.sleep}
-        <HealthChart
-          name="Sleep"
-          dates={series.dates}
-          values={series.sleepHours}
-          colorVar="--pace"
-          format={hours}
-        />
-      {/if}
-      {#if shown.load}
-        <HealthChart
-          name="Training load"
-          dates={series.dates}
-          values={series.load}
-          colorVar="--power"
-          format={(v) => String(Math.round(v))}
-          bars
-        />
-      {/if}
-    </div>
+    {#if chartCount > 0}
+      <div
+        class="card-b charts"
+        style:--cols-wide={Math.min(chartCount, 4)}
+        style:--cols-mid={Math.min(chartCount, 2)}
+      >
+        {#if shown.rhr}
+          <HealthChart
+            name="Resting HR"
+            dates={series.dates}
+            values={series.rhr}
+            colorVar="--hr"
+            format={(v) => `${Math.round(v)} bpm`}
+          />
+        {/if}
+        {#if shown.hrv}
+          <HealthChart
+            name="HRV"
+            dates={series.dates}
+            values={series.hrv}
+            band={{ low: series.hrvLow, high: series.hrvHigh }}
+            colorVar="--cadence"
+            format={(v) => `${Math.round(v)} ms`}
+          />
+        {/if}
+        {#if shown.sleep}
+          <HealthChart
+            name="Sleep"
+            dates={series.dates}
+            values={series.sleepHours}
+            colorVar="--pace"
+            format={hours}
+          />
+        {/if}
+        {#if shown.load}
+          <HealthChart
+            name="Training load"
+            dates={series.dates}
+            values={series.load}
+            colorVar="--power"
+            format={(v) => String(Math.round(v))}
+            bars
+          />
+        {/if}
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -128,9 +139,13 @@
     grid-template-columns: repeat(var(--cols-wide), minmax(0, 1fr));
     margin: 0 -1px -1px 0;
   }
-  .tile {
+  .tile,
+  .tile:last-child {
     border-right: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
+  }
+  .tile:last-child {
+    grid-column: span var(--span-wide);
   }
   .c {
     font-size: 12px;
@@ -153,6 +168,9 @@
     .tiles {
       grid-template-columns: repeat(var(--cols-mid), minmax(0, 1fr));
     }
+    .tile:last-child {
+      grid-column: span var(--span-mid);
+    }
   }
   @media (max-width: 1000px) {
     .charts {
@@ -162,6 +180,9 @@
   @media (max-width: 600px) {
     .tiles {
       grid-template-columns: repeat(var(--cols-narrow), minmax(0, 1fr));
+    }
+    .tile:last-child {
+      grid-column: span var(--span-narrow);
     }
     .charts {
       grid-template-columns: minmax(0, 1fr);
