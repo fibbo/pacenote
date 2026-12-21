@@ -520,7 +520,14 @@ const server = createServer((req, res) => {
       );
     }
     // Other sites can send a POST to localhost too. Browsers add their origin.
-    if (req.method === "POST" && req.headers.origin === `http://${host}`)
+    if (req.method === "POST" && req.headers.origin === `http://${host}`) {
+      if (searchParams.has("join")) {
+        if (!current) {
+          res.writeHead(204);
+          return res.end();
+        }
+        return streamSync(res, current);
+      }
       return streamSync(
         res,
         current ??
@@ -528,6 +535,7 @@ const server = createServer((req, res) => {
             ? startSync("plan", ["--only", "plan"])
             : startSync("sync", [])),
       );
+    }
     return send(res, req.method === "POST" ? 403 : 405, "Not allowed");
   }
   if (path === "/api/upload") {

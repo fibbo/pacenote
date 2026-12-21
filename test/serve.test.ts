@@ -613,3 +613,12 @@ test("GET /api/sync says which run is going", async () => {
   const res = await callOn(up.port, "GET", "/api/sync");
   assert.deepEqual(JSON.parse(res.body), { running: false, kind: null });
 });
+
+test("a join with nothing running answers 204 and starts nothing", async () => {
+  const res = await callOn(up.port, "POST", "/api/sync?join=1", {
+    Origin: `http://127.0.0.1:${up.port}`,
+  });
+  assert.equal(res.status, 204);
+  const status = await callOn(up.port, "GET", "/api/sync");
+  assert.deepEqual(JSON.parse(status.body), { running: false, kind: null });
+});

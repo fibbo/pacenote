@@ -99,7 +99,10 @@
             <div class="row-h">
               <h3>Files</h3>
               {#if fromFiles}
-                <span class="state">{fromFiles} activities from files</span>
+                <span class="state"
+                  >{fromFiles}
+                  {fromFiles === 1 ? "activity" : "activities"} from files</span
+                >
               {/if}
             </div>
             <div class="buttons"><AddFiles {onChange} /></div>

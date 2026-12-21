@@ -1,6 +1,6 @@
 <!-- The button that adds .fit and .zip files, with the file picker it opens. -->
 <script lang="ts">
-  import { startUpload } from "../sync.svelte";
+  import { startUpload, sync } from "../sync.svelte";
 
   let { onChange }: { onChange: () => void } = $props();
   let input: HTMLInputElement;
@@ -12,8 +12,11 @@
   }
 </script>
 
-<button class="icon-btn" type="button" onclick={() => input.click()}
-  >Add .fit or .zip files</button
+<button
+  class="icon-btn"
+  type="button"
+  disabled={sync.running}
+  onclick={() => input.click()}>Add .fit or .zip files</button
 >
 <input
   bind:this={input}
@@ -23,3 +26,10 @@
   hidden
   onchange={picked}
 />
+
+<style>
+  button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+</style>

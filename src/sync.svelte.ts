@@ -113,6 +113,11 @@ async function follow(
   let last: SyncEvent | null = null;
   try {
     const response = await request();
+    // The run ended before the page joined it
+    if (response.status === 204) {
+      hidePanel();
+      return;
+    }
     if (!response.ok || !response.body) {
       const text = response.ok ? "" : await response.text();
       throw text ? new Refused(text) : new Error(`HTTP ${response.status}`);
@@ -160,11 +165,13 @@ export async function startSync(onChange: () => void, only?: "plan") {
   }
   await follow(
     only ?? "sync",
-    () =>
-      fetch(only ? `api/sync?only=${only}` : "api/sync", { method: "POST" }),
+    () => postSync(only ? `only=${only}` : ""),
     onChange,
   );
 }
+
+const postSync = (query: string) =>
+  fetch(query ? `api/sync?${query}` : "api/sync", { method: "POST" });
 
 /** Adds the files as activities, and shows the progress like a sync */
 export async function startUpload(files: File[], onChange: () => void) {
@@ -194,9 +201,5 @@ export async function initSync(onChange: () => void) {
   }
   sync.available = true;
   if (status.running)
-    void follow(
-      status.kind ?? "sync",
-      () => fetch("api/sync", { method: "POST" }),
-      onChange,
-    );
+    void follow(status.kind ?? "sync", () => postSync("join=1"), onChange);
 }
