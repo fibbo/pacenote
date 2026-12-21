@@ -125,8 +125,8 @@ function average(values: (number | null)[]): number | null {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
 
-const hasValue = ({ date, ...values }: HealthDay) =>
-  Object.values(values).some((value) => value != null);
+const hasValue = (day: HealthDay) =>
+  Object.entries(day).some(([key, value]) => key !== "date" && value != null);
 
 function healthAverages(health: HealthDay[]) {
   const avg = (f: (h: HealthDay) => number | null, digits = 1) => {

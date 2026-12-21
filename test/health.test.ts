@@ -146,22 +146,29 @@ test("tiles without a value are left out", () => {
   );
 });
 
-test("chartsWithData", () => {
-  const series = (days: HealthDay[], acts: Activity[]) =>
+test("a chart has data when its series has a value or an activity has load", () => {
+  const charts = (days: HealthDay[], acts: Activity[]) =>
     chartsWithData(healthSeries(days, acts, TODAY, "8w"), acts);
-  assert.deepEqual(series([], []), {
+  assert.deepEqual(charts([], []), {
     rhr: false,
     hrv: false,
     sleep: false,
     load: false,
   });
-  assert.deepEqual(series([hd(TODAY, { rhr: 46 })], []), {
+  assert.deepEqual(charts([hd(TODAY, { rhr: 46 })], []), {
     rhr: true,
     hrv: false,
     sleep: false,
     load: false,
   });
-  assert.equal(series([], [load(TODAY, 80)]).load, true);
+  assert.deepEqual(charts([hd(TODAY, { hrv: 60, sleep: 25200 })], []), {
+    rhr: false,
+    hrv: true,
+    sleep: true,
+    load: false,
+  });
+  assert.equal(charts([], [load(TODAY, 80)]).load, true);
+  assert.equal(charts([], [load(TODAY, null)]).load, false);
 });
 
 test("healthSeries keeps gaps as null and covers the range", () => {

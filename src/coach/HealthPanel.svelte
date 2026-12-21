@@ -30,6 +30,7 @@
   );
 
   const shown = $derived(chartsWithData(series, app.activities));
+  const chartCount = $derived(Object.values(shown).filter(Boolean).length);
 
   function hours(h: number) {
     const minutes = Math.round(h * 60);
@@ -49,19 +50,30 @@
       </div>
     </div>
     {#if tiles.length > 0}
-      <div class="tiles">
-        {#each tiles as tile (tile.key)}
-          <div class="tile">
-            <div class="l">{tile.label}</div>
-            <div class="v num">
-              {tile.value}{#if tile.unit}<small>{tile.unit}</small>{/if}
+      <div class="tiles-clip">
+        <div
+          class="tiles"
+          style:--cols-wide={Math.min(tiles.length, 6)}
+          style:--cols-mid={Math.min(tiles.length, 3)}
+          style:--cols-narrow={Math.min(tiles.length, 2)}
+        >
+          {#each tiles as tile (tile.key)}
+            <div class="tile">
+              <div class="l">{tile.label}</div>
+              <div class="v num">
+                {tile.value}{#if tile.unit}<small>{tile.unit}</small>{/if}
+              </div>
+              {#if tile.note}<div class="c {tile.trend}">{tile.note}</div>{/if}
             </div>
-            {#if tile.note}<div class="c {tile.trend}">{tile.note}</div>{/if}
-          </div>
-        {/each}
+          {/each}
+        </div>
       </div>
     {/if}
-    <div class="card-b charts">
+    <div
+      class="card-b charts"
+      style:--cols-wide={Math.min(chartCount, 4)}
+      style:--cols-mid={Math.min(chartCount, 2)}
+    >
       {#if shown.rhr}
         <HealthChart
           name="Resting HR"
@@ -108,17 +120,17 @@
   .seg {
     margin-left: auto;
   }
-  .tiles {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1px;
+  .tiles-clip {
+    overflow: hidden;
     margin-top: 8px;
-    background: var(--border);
+  }
+  .tiles {
+    grid-template-columns: repeat(var(--cols-wide), minmax(0, 1fr));
+    margin: 0 -1px -1px 0;
   }
   .tile {
-    flex: 1 1 140px;
-    background: var(--surface);
-    border: 0;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
   }
   .c {
     font-size: 12px;
@@ -132,9 +144,27 @@
   }
   .charts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    grid-template-columns: repeat(var(--cols-wide), minmax(0, 1fr));
     gap: 12px;
     border-top: 1px solid var(--border);
     padding-top: 16px;
+  }
+  @media (max-width: 1100px) {
+    .tiles {
+      grid-template-columns: repeat(var(--cols-mid), minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 1000px) {
+    .charts {
+      grid-template-columns: repeat(var(--cols-mid), minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 600px) {
+    .tiles {
+      grid-template-columns: repeat(var(--cols-narrow), minmax(0, 1fr));
+    }
+    .charts {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>
