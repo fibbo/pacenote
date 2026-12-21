@@ -130,6 +130,30 @@ test("a Polar copy of an activity without a recording stores it under the stored
   assert.ok(!existsSync(fitPath(dir, start)));
 });
 
+test("each session of a multisport Polar file gets its own id", () => {
+  const data = fitFile({
+    start,
+    samples: [
+      [0, 0],
+      [600, 1500],
+      [1800, 6000],
+    ],
+    sessions: [
+      [0, 600],
+      [600, 1200],
+    ],
+  });
+  const activities: Summary[] = [];
+  const first = addFitActivities(dir, activities, data, "polar", "p");
+  assert.deepEqual(
+    first.added.map((a) => a.sourceIds.polar),
+    ["p:0", "p:1"],
+  );
+  const again = addFitActivities(dir, activities, data, "polar", "p");
+  assert.equal(again.added.length, 0);
+  assert.deepEqual(again.known, first.added);
+});
+
 test("a file that can't be read adds nothing", () => {
   const activities = [garmin()];
   assert.deepEqual(

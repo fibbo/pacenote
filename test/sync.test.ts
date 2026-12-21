@@ -90,11 +90,13 @@ function storeFileRun() {
     start: runStart,
     samples: [
       [0, 0],
-      [2400, 8000],
+      [2400, 7900],
     ],
     sport: "running",
+    session: { totalDistance: 7900 },
   });
   addFitActivities(dir, activities, data, "file", null);
+  assert.equal(activities[0].dist, 7900);
   writeIndex(dir, activities);
   return { activity: activities[0], data };
 }
@@ -130,4 +132,16 @@ test("a matched activity without a recording downloads it with the Garmin id", a
   const [a] = readIndex(dir);
   assert.equal(a.id, activity.id);
   assert.equal(a.track, true);
+});
+
+test("two Garmin activities close to one file activity link only one", async () => {
+  const { activity } = storeFileRun();
+  const second = { ...run, activityId: 2, beginTimestamp: runStart + 10_000 };
+  await sync({ ...fakeApi("ok"), activities: async () => [run, second] });
+  // Newest first
+  const ids = readIndex(dir).map((a) => [a.id, a.sourceIds.garmin]);
+  assert.deepEqual(ids, [
+    [2, "2"],
+    [activity.id, "1"],
+  ]);
 });

@@ -79,7 +79,10 @@ export function summariesFromFit(
   source: "polar" | "file",
   sourceId: string | null,
 ): Summary[] {
-  return scan.sessions.map(({ start, sport, subSport, values }) => {
+  // Each session of a multisport Polar file needs its own id
+  const polarId = (id: string, index: number) =>
+    scan.sessions.length > 1 ? `${id}:${index}` : id;
+  return scan.sessions.map(({ start, sport, subSport, values }, index) => {
     const num = (key: string) => {
       const v = values[key];
       return typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -93,7 +96,10 @@ export function summariesFromFit(
     return {
       id: start,
       source,
-      sourceIds: source === "polar" && sourceId ? { polar: sourceId } : {},
+      sourceIds:
+        source === "polar" && sourceId
+          ? { polar: polarId(sourceId, index) }
+          : {},
       name: type,
       type,
       start,

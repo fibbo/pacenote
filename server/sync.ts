@@ -166,29 +166,37 @@ function mergeRemote(
   out: string,
 ) {
   const todo: [Summary, ApiActivity][] = [];
+  const byGarminId = new Map(
+    activities.flatMap((a) =>
+      a.sourceIds.garmin ? [[a.sourceIds.garmin, a] as const] : [],
+    ),
+  );
   let added = 0;
   for (const raw of remote) {
     const fresh = summarize(raw);
+    const garminId = String(raw.activityId);
     const old = findStored(
       activities,
       "garmin",
-      String(raw.activityId),
+      garminId,
       fresh.start,
       secondsOf(fresh),
+      byGarminId,
     );
     if (!old) {
       activities.push(fresh);
+      byGarminId.set(garminId, fresh);
       todo.push([fresh, raw]);
       added++;
       continue;
     }
-    const matched = !old.sourceIds.garmin;
+    const justLinked = !old.sourceIds.garmin;
     updateSummary(old, fresh);
-    if (
-      (matched && !old.track) ||
-      (old.track && !existsSync(fitPath(out, old.id)))
-    )
-      todo.push([old, raw]);
+    byGarminId.set(garminId, old);
+    const needsRecording =
+      (justLinked && !old.track) ||
+      (old.track && !existsSync(fitPath(out, old.id)));
+    if (needsRecording) todo.push([old, raw]);
   }
   return { todo, added };
 }

@@ -16,16 +16,22 @@ export const secondsOf = (a: Summary) => a.elapsed || a.dur || 0;
 const idFrom = (a: Summary, source: Source) =>
   source === "file" ? undefined : a.sourceIds[source];
 
-/** The stored activity with this id from `source`, else the closest one that has no id from it yet */
+/**
+ * The stored activity with this id from `source`, else the closest one that has no id from it yet.
+ * `byId` maps ids from `source` to activities, to skip searching for the id.
+ */
 export function findStored(
   activities: Summary[],
   source: Source,
   sourceId: string | null,
   start: number,
   seconds: number,
+  byId?: Map<string, Summary>,
 ): Summary | null {
   if (sourceId != null) {
-    const same = activities.find((a) => idFrom(a, source) === sourceId);
+    const same = byId
+      ? byId.get(sourceId)
+      : activities.find((a) => idFrom(a, source) === sourceId);
     if (same) return same;
   }
   let best: Summary | null = null;
@@ -61,16 +67,18 @@ export function addFitActivities(
   const scan = scanFit(data);
   if (!scan) return { added, known };
   for (const fresh of summariesFromFit(scan, source, sourceId)) {
+    const freshId = fresh.sourceIds.polar ?? null;
     const stored = findStored(
       activities,
       source,
-      sourceId,
+      freshId,
       fresh.start,
       secondsOf(fresh),
     );
     if (stored) {
-      if (source === "polar" && sourceId) stored.sourceIds.polar = sourceId;
-      if (!stored.track) saveFit(out, stored, data, scan);
+      if (freshId) stored.sourceIds.polar = freshId;
+      if (!stored.track && saveFit(out, stored, data, scan))
+        stored.vo2 ||= scan.vo2;
       known.push(stored);
     } else {
       fresh.id = freeId(activities, fresh.start);
