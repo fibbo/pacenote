@@ -6,7 +6,13 @@ import type {
   PlanFile,
   Summary,
 } from "../src/data-format.ts";
-import { addDays, dayOfLocal, mondayOf } from "../src/days.ts";
+import {
+  addDays,
+  dayOfLocal,
+  daysBetween,
+  mondayOf,
+  weekdayName,
+} from "../src/days.ts";
 import type { Day } from "../src/days.ts";
 import { sportOf } from "../src/sports.ts";
 import { INTENSITY_FORMAT, planWindow } from "./plan-check.ts";
@@ -48,6 +54,8 @@ The note:
 
 type Input = {
   today: Day;
+  /** Local time of day, "HH:MM" */
+  time: string;
   coach: CoachFile | null;
   plan: PlanFile | null;
   activities: Summary[];
@@ -143,13 +151,22 @@ export function buildPrompt(input: Input): string {
   const health4 = health8.filter((h) => h.date >= fourWeeksAgo);
   const none = "None yet";
   const sections: [string, string][] = [
-    ["Today", JSON.stringify(today)],
+    [
+      "Now",
+      JSON.stringify({
+        date: today,
+        weekday: weekdayName(today),
+        time: input.time,
+      }),
+    ],
     ["Plan window", JSON.stringify(planWindow(today))],
     ["Goals and notes", coach?.notes.trim() ? coach.notes.trim() : none],
     [
       "Current plan",
       plan
         ? JSON.stringify({
+            madeOn: plan.basedOn.date,
+            daysAgo: daysBetween(plan.basedOn.date, today),
             note: plan.note,
             phases: plan.phases,
             days: plan.days,

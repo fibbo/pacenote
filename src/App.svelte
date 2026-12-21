@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ActivitiesView from "./ActivitiesView.svelte";
+  import { startClock } from "./clock.svelte";
   import { loadCoachData } from "./coach/coach-data.svelte";
   import { DataError, loadActivities, NO_DATA_HELP } from "./data";
   import { openRecording } from "./detail/recording.svelte";
@@ -116,6 +117,7 @@
   }
 
   onMount(() => {
+    startClock();
     void initSync(load);
     void load();
   });

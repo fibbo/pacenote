@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { HealthDay, Summary } from "../src/data-format.ts";
+import type { HealthDay, PlanFile, Summary } from "../src/data-format.ts";
 import { COACH_SYSTEM_PROMPT, buildPrompt } from "../server/coach-prompt.ts";
 
 function run(id: number, day: string, dist: number): Summary {
@@ -29,6 +29,7 @@ function hd(date: string): HealthDay {
 test("buildPrompt includes the notes and the window", () => {
   const p = buildPrompt({
     today: "2026-12-08",
+    time: "08:15",
     coach: { version: 1, notes: "Sub-20 5K by June 2027", updated: "" },
     plan: null,
     activities: [],
@@ -42,6 +43,7 @@ test("buildPrompt includes the notes and the window", () => {
 test("only the last 8 weeks of activities are listed, but 12 months of weekly running", () => {
   const p = buildPrompt({
     today: "2026-12-08",
+    time: "08:15",
     coach: null,
     plan: null,
     health: [],
@@ -59,6 +61,7 @@ test("only the last 8 weeks of activities are listed, but 12 months of weekly ru
 test("health is limited to the last 4 weeks", () => {
   const p = buildPrompt({
     today: "2026-12-08",
+    time: "08:15",
     coach: null,
     plan: null,
     activities: [],
@@ -71,6 +74,7 @@ test("health is limited to the last 4 weeks", () => {
 test("activity rows have pace and zone minutes", () => {
   const p = buildPrompt({
     today: "2026-12-08",
+    time: "08:15",
     coach: null,
     plan: null,
     health: [],
@@ -126,4 +130,33 @@ test("the system prompt asks for zones or paces as the intensity", () => {
   assert.match(COACH_SYSTEM_PROMPT, /Z1 to Z5/);
   assert.match(COACH_SYSTEM_PROMPT, /"Z4, 4:10-4:15\/km"/);
   assert.match(COACH_SYSTEM_PROMPT, /"RPE 6\/10"/);
+});
+
+test("the prompt has the weekday, the time and how old the plan is", () => {
+  const p = buildPrompt({
+    today: "2026-12-08",
+    time: "21:40",
+    coach: null,
+    plan: {
+      version: 1,
+      generated: "2026-12-05T07:00:00.000Z",
+      basedOn: {
+        date: "2026-12-05",
+        activityId: null,
+        healthDate: null,
+        notesUpdated: null,
+      },
+      note: { title: "Base", text: "" },
+      phases: [],
+      days: [],
+      changed: [],
+    } as unknown as PlanFile,
+    activities: [],
+    health: [],
+  });
+  assert.match(
+    p,
+    /## Now\n\{"date":"2026-12-08","weekday":"Tuesday","time":"21:40"\}/,
+  );
+  assert.match(p, /"madeOn":"2026-12-05","daysAgo":3/);
 });

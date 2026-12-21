@@ -9,7 +9,7 @@ import {
   type PlanFile,
   type SyncEvent,
 } from "../src/data-format.ts";
-import { type Day, todayLocal } from "../src/days.ts";
+import { type Day, timeLocal, todayLocal } from "../src/days.ts";
 import { ClaudeError, findClaude, runClaude } from "./claude.ts";
 import { buildPrompt, COACH_SYSTEM_PROMPT } from "./coach-prompt.ts";
 import {
@@ -81,7 +81,14 @@ async function updatePlan(
     const draft = checkDraft(
       await runClaude({
         bin: o.bin === undefined ? findClaude() : o.bin,
-        prompt: buildPrompt({ today, coach, plan, activities, health }),
+        prompt: buildPrompt({
+          today,
+          time: timeLocal(new Date()),
+          coach,
+          plan,
+          activities,
+          health,
+        }),
         systemPrompt: COACH_SYSTEM_PROMPT,
         schema: PLAN_SCHEMA,
         timeoutMs: o.timeoutMs ?? 300_000,

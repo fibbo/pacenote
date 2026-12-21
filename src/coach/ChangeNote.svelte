@@ -1,5 +1,6 @@
 <!-- "What changed": Claude's note on the last plan update, or the state of the update that is going. -->
 <script lang="ts">
+  import { clock } from "../clock.svelte";
   import { addDays, daysBetween, todayLocal } from "../days";
   import { MONTHS, pad2, WEEKDAYS } from "../format";
   import { coach } from "./coach-data.svelte";
@@ -11,16 +12,14 @@
   function relativeTime(iso: string): string {
     const date = new Date(iso);
     const day = todayLocal(date);
-    const today = todayLocal();
+    const today = clock.today;
     const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
     if (day === today) return `today ${time}`;
     if (day === addDays(today, -1)) return `yesterday ${time}`;
     if (daysBetween(day, today) < 7)
       return `${WEEKDAYS[date.getDay()]} ${time}`;
     const year =
-      date.getFullYear() === new Date().getFullYear()
-        ? ""
-        : ` ${date.getFullYear()}`;
+      day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${date.getFullYear()}`;
     return `${date.getDate()} ${MONTHS[date.getMonth()]}${year} ${time}`;
   }
 </script>

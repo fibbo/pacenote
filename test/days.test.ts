@@ -5,7 +5,10 @@ import {
   dayOfLocal,
   daysBetween,
   mondayOf,
+  msUntilNextDay,
+  timeLocal,
   todayLocal,
+  weekdayName,
 } from "../src/days.ts";
 
 test("addDays crosses months and years", () => {
@@ -30,4 +33,15 @@ test("todayLocal uses local time", () => {
 
 test("daysBetween", () => {
   assert.equal(daysBetween("2026-11-30", "2027-01-03"), 34);
+});
+
+test("msUntilNextDay counts to the next local midnight", () => {
+  assert.equal(msUntilNextDay(new Date(2026, 11, 21, 23, 59, 30)), 30_000);
+  assert.equal(msUntilNextDay(new Date(2026, 11, 31, 12)), 12 * 3_600_000);
+});
+
+test("timeLocal and weekdayName", () => {
+  assert.equal(timeLocal(new Date(2026, 11, 21, 7, 5)), "07:05");
+  assert.equal(weekdayName("2026-12-21"), "Monday");
+  assert.equal(weekdayName("2026-12-27"), "Sunday");
 });

@@ -36,3 +36,29 @@ export function dayOfLocal(localMs: number): Day {
 export function daysBetween(from: Day, to: Day): number {
   return Math.round((toUtc(to) - toUtc(from)) / DAY_MS);
 }
+
+/** Milliseconds from `now` to the next local midnight */
+export function msUntilNextDay(now: Date): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next.getTime() - now.getTime();
+}
+
+/** Local wall clock time of `now` as "HH:MM" */
+export function timeLocal(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
+const WEEKDAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+export function weekdayName(day: Day): string {
+  return WEEKDAY_NAMES[new Date(toUtc(day)).getUTCDay()];
+}
