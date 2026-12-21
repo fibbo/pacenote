@@ -216,13 +216,13 @@ function coachSettings(coach: object) {
 const postTest = (headers: Record<string, string>) =>
   call("POST", "/api/coach/test", headers);
 
-test("the coach test answers with the time", async () => {
+async function testWithAnswer(answer: object) {
   const fake = createServer((req, res) => {
     req.resume();
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
-        choices: [{ message: { content: '{"ok":true}' } }],
+        choices: [{ message: { content: JSON.stringify(answer) } }],
       }),
     );
   });
@@ -239,12 +239,34 @@ test("the coach test answers with the time", async () => {
     });
     const res = await postTest(sameOrigin());
     assert.equal(res.status, 200);
-    const body = JSON.parse(res.body);
-    assert.equal(body.ok, true);
-    assert.equal(typeof body.ms, "number");
+    return JSON.parse(res.body);
   } finally {
     fake.close();
   }
+}
+
+test("the coach test answers with the time", async () => {
+  const body = await testWithAnswer({ ok: true });
+  assert.equal(body.ok, true);
+  assert.equal(typeof body.ms, "number");
+});
+
+test("the coach test reports an answer that is not ok", async () => {
+  const body = await testWithAnswer({ ok: false });
+  assert.equal(body.ok, false);
+  assert.match(
+    body.error,
+    /^The coach at 127\.0\.0\.1:\d+ answered, but not as expected\.$/,
+  );
+});
+
+test("the coach test reports settings that can't be read", async () => {
+  writeFileSync(settingsFile(), "{not json");
+  const res = await postTest(sameOrigin());
+  assert.equal(res.status, 200);
+  const body = JSON.parse(res.body);
+  assert.equal(body.ok, false);
+  assert.ok(body.error.length > 0);
 });
 
 test("the coach test reports the error", async () => {

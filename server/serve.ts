@@ -26,7 +26,7 @@ import {
   garminMcpConfig,
   runClaude,
 } from "./claude.ts";
-import { askCoach } from "./ask-coach.ts";
+import { askCoach, coachName } from "./ask-coach.ts";
 import { CoachError } from "./coach-error.ts";
 import { DATA_DIR, upgradeIndex, UserError, writeCoach } from "./data-dir.ts";
 import {
@@ -301,7 +301,7 @@ const TEST_SCHEMA = {
 async function testCoach(res: ServerResponse) {
   const started = Date.now();
   try {
-    await askCoach({
+    const answer = await askCoach({
       out: DATA_DIR,
       systemPrompt:
         "You check that a connection works. Answer only with the JSON asked for.",
@@ -310,9 +310,14 @@ async function testCoach(res: ServerResponse) {
       timeoutMs: 120_000,
       what: "answer",
     });
+    if ((answer as { ok?: unknown }).ok !== true)
+      return sendJson(res, {
+        ok: false,
+        error: `${coachName(readSettings(DATA_DIR).coach)} answered, but not as expected.`,
+      });
     sendJson(res, { ok: true, ms: Date.now() - started });
   } catch (error) {
-    if (error instanceof CoachError)
+    if (error instanceof CoachError || error instanceof UserError)
       return sendJson(res, { ok: false, error: error.message });
     console.error(error);
     if (!res.headersSent) send(res, 500, "The test could not run");
