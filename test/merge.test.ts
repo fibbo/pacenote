@@ -120,7 +120,8 @@ test("a Polar copy of a recorded Garmin activity only adds its id", () => {
 
 test("a Polar copy of an activity without a recording stores it under the stored id", () => {
   const stored = garmin();
-  add([stored], run(3600), "polar", "p1");
+  const { recorded } = add([stored], run(3600), "polar", "p1");
+  assert.deepEqual(recorded, [stored]);
   assert.equal(stored.track, true);
   assert.ok(existsSync(fitPath(dir, 1)));
   assert.ok(!existsSync(fitPath(dir, start)));

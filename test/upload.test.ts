@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { afterEach, before, beforeEach, test } from "node:test";
+import { crc32 } from "node:zlib";
 import { zipSync } from "fflate";
 import type { Summary, SyncEvent } from "../src/data-format.ts";
 import { fitPath, readIndex, writeIndex } from "../server/data-dir.ts";
@@ -42,6 +43,48 @@ const run = (day = 0) =>
   });
 
 const bytes = (text: string) => new TextEncoder().encode(text);
+
+/** A zip of stored entries with data descriptors, as macOS Finder writes them */
+function descriptorZip(files: Record<string, Uint8Array>) {
+  const parts: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [path, data] of Object.entries(files)) {
+    const name = Buffer.from(path);
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 6); // sizes and CRC follow the data
+    local.writeUInt16LE(name.length, 26);
+    const descriptor = Buffer.alloc(16);
+    descriptor.writeUInt32LE(0x08074b50, 0);
+    descriptor.writeUInt32LE(crc, 4);
+    descriptor.writeUInt32LE(data.length, 8);
+    descriptor.writeUInt32LE(data.length, 12);
+    const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50, 0);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt16LE(20, 6);
+    header.writeUInt16LE(8, 8);
+    header.writeUInt32LE(crc, 16);
+    header.writeUInt32LE(data.length, 20);
+    header.writeUInt32LE(data.length, 24);
+    header.writeUInt16LE(name.length, 28);
+    header.writeUInt32LE(offset, 42);
+    central.push(header, name);
+    parts.push(local, name, Buffer.from(data), descriptor);
+    offset += 30 + name.length + data.length + 16;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(central.length / 2, 8);
+  end.writeUInt16LE(central.length / 2, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...parts, directory, end]));
+}
 
 /** Writes the files to the upload folder as the server does: 1.fit, 2.zip, ... and names.json */
 function upload(files: [string, Uint8Array][]) {
@@ -164,7 +207,10 @@ test("finds a Garmin activity that is already stored", async () => {
   ]);
   upload([["a.fit", run(0)]]);
   const { text, changed } = await go();
-  assert.equal(text, "No new activities. 1 already here");
+  assert.equal(
+    text,
+    "No new activities. 1 already here, 1 of them got its recording",
+  );
   assert.ok(changed);
   const index = readIndex(out);
   assert.equal(index.length, 1);
@@ -213,6 +259,37 @@ test("reads the other .fit files of a zip when one is damaged", async () => {
     text,
     /^1 new activity\. Could not read: all\.zip\/a\/bad\.fit \(not a \.fit file that can be read\)$/,
   );
+});
+
+test("reads a zip with data descriptors whose data looks like zip headers", async () => {
+  const signature = String.fromCharCode(0x50, 0x4b, 3, 4);
+  const odd = fitFile({
+    start: start + 86_400_000,
+    samples: Array.from({ length: 31 }, (_, i) => [i * 60, i * 150]),
+    sport: "running",
+    session: { sportProfileName: signature },
+  });
+  assert.ok(Buffer.from(odd).includes(Buffer.from(signature, "latin1")));
+  upload([
+    [
+      "finder.zip",
+      descriptorZip({
+        "a.fit": run(0),
+        "b.fit": odd,
+        "c.fit": run(2),
+        "d.fit": run(3),
+      }),
+    ],
+  ]);
+  const { text } = await go();
+  assert.equal(text, "4 new activities");
+  assert.equal(readIndex(out).length, 4);
+});
+
+test("a disk error while adding a zip fails the run", async () => {
+  writeFileSync(join(out, "fit"), "not a folder");
+  upload([["all.zip", zipSync({ "a.fit": run(0) })]]);
+  await assert.rejects(go(), (error: NodeJS.ErrnoException) => !!error.code);
 });
 
 test("points a full Garmin export to npm run import", async () => {

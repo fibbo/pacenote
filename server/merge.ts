@@ -54,6 +54,7 @@ export function freeId(activities: Summary[], start: number) {
 /**
  * Adds the activities of a .fit file, with `scan` from scanFit, to `activities` and stores their recordings.
  * One that is already stored only gets its id from `source`, and the recording if it has none.
+ * `recorded` are the stored ones that got their recording.
  */
 export function addFitActivities(
   out: string,
@@ -62,9 +63,10 @@ export function addFitActivities(
   scan: FitScan,
   source: "polar" | "file",
   sourceId: string | null,
-): { added: Summary[]; known: Summary[] } {
+): { added: Summary[]; known: Summary[]; recorded: Summary[] } {
   const added: Summary[] = [];
   const known: Summary[] = [];
+  const recorded: Summary[] = [];
   for (const fresh of summariesFromFit(scan, source, sourceId)) {
     const freshId = fresh.sourceIds.polar ?? null;
     const stored = findStored(
@@ -76,8 +78,10 @@ export function addFitActivities(
     );
     if (stored) {
       if (freshId) stored.sourceIds.polar = freshId;
-      if (!stored.track && saveFit(out, stored, data, scan))
+      if (!stored.track && saveFit(out, stored, data, scan)) {
         stored.vo2 ||= scan.vo2;
+        recorded.push(stored);
+      }
       known.push(stored);
     } else {
       fresh.id = freeId(activities, fresh.start);
@@ -86,5 +90,5 @@ export function addFitActivities(
       added.push(fresh);
     }
   }
-  return { added, known };
+  return { added, known, recorded };
 }

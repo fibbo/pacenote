@@ -33,6 +33,10 @@
     return PLAN_TITLES[kind];
   });
 
+  const queuedText = $derived(
+    `The sync starts after ${sync.kind === "upload" ? "the files are added" : "the plan update"}.`,
+  );
+
   /** The text split into plain parts and web addresses */
   const parts = (text: string) =>
     text.split(/(https:\/\/[^\s]+)/).map((part, i) => ({
@@ -77,7 +81,7 @@
           >{:else}{part.text}{/if}{/each}
     </div>
     {#if sync.queued}
-      <div class="sync-queued">The sync starts after the plan update.</div>
+      <div class="sync-queued">{queuedText}</div>
     {/if}
     {#if sync.panel.progress != null}
       <div class="sync-bar" style:--progress={sync.panel.progress}></div>
