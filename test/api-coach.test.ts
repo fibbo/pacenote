@@ -346,3 +346,30 @@ test("a body that never ends times out", async () => {
     /took longer than/,
   );
 });
+
+test("a short key only hides the whole key", async () => {
+  reply(404, { error: { message: "model 'llama3' not found" } });
+  await assert.rejects(askApi(call("compatible", { key: "ollama" })), {
+    message: `The coach at ${new URL(address).host} answered HTTP 404: model 'llama3' not found`,
+  });
+  reply(400, { error: { message: "bad ollama" } });
+  await assert.rejects(
+    askApi(call("compatible", { key: "ollama" })),
+    (e) => e instanceof CoachError && !e.message.includes("bad ollama"),
+  );
+});
+
+test("an empty key keeps the detail", async () => {
+  reply(400, { error: { message: "something is wrong" } });
+  await assert.rejects(askApi(call("compatible", { key: "" })), {
+    message: `The coach at ${new URL(address).host} answered HTTP 400: something is wrong`,
+  });
+});
+
+test("the body of a 401 answer is never in the message", async () => {
+  reply(401, { error: { message: "leaky detail" } });
+  await assert.rejects(
+    askApi(call("compatible", { key: "ollama" })),
+    (e) => e instanceof CoachError && !e.message.includes("leaky"),
+  );
+});

@@ -60,9 +60,13 @@ async function post(
   key: string | null,
   what: string,
 ): Promise<Json> {
-  const hideKey = (text: string) => (key ? text.replaceAll(key, "••••") : text);
+  const secret = key || null;
+  const hideKey = (text: string) =>
+    secret ? text.replaceAll(secret, "••••") : text;
   const mentionsKey = (text: string) =>
-    key !== null && (text.includes(key) || text.includes(key.slice(-4)));
+    secret !== null &&
+    (text.includes(secret) ||
+      (secret.length >= 16 && text.includes(secret.slice(-4))));
   try {
     const res = await fetch(url, {
       method: "POST",
