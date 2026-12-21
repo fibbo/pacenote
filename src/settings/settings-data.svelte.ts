@@ -40,3 +40,25 @@ export async function updateSettings(update: SettingsUpdate) {
   });
   settings.error = null;
 }
+
+export type CoachTest = { ok: true; ms: number } | { ok: false; error: string };
+
+/** Asks the saved coach for a tiny answer */
+export async function testCoach(): Promise<CoachTest> {
+  try {
+    const response = await fetch("api/coach/test", { method: "POST" });
+    if (!response.ok)
+      return {
+        ok: false,
+        error:
+          (await response.text()) ||
+          `The server returned HTTP ${response.status}`,
+      };
+    return (await response.json()) as CoachTest;
+  } catch {
+    return {
+      ok: false,
+      error: "Lost the connection to the Pacenote server. Is it still running?",
+    };
+  }
+}

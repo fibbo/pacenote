@@ -8,6 +8,7 @@
   import { SPORTS } from "../sports";
   import { app } from "../state.svelte";
   import { load, save } from "../storage";
+  import { settings } from "../settings/settings-data.svelte";
   import { sync } from "../sync.svelte";
   import { canSend, sessionHash } from "../workouts";
   import { coach, sendToWatch } from "./coach-data.svelte";
@@ -39,6 +40,10 @@
 
   let travel = $state(load("send-travel", true));
   const sendable = $derived(canSend(s, date, clock.today));
+  const canWatch = $derived(
+    !!settings.view?.sources.includes("garmin") &&
+      !!settings.view.coach.claudeCode.found,
+  );
   const sent = $derived(coach.workouts[s.id] ?? null);
   const changed = $derived(sent && sent.sessionHash !== sessionHash(s, date));
   const sending = $derived(coach.sending === s.id);
@@ -129,7 +134,12 @@
             </ol>
           {/if}
         {/if}
-        {#if sendable}
+        {#if sendable && !canWatch}
+          <p class="state">
+            Sending to the watch needs Garmin Connect and Claude Code on this
+            computer.
+          </p>
+        {:else if sendable}
           <label class="travel">
             <input
               type="checkbox"

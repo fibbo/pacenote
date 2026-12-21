@@ -46,12 +46,23 @@ The coach shows your goals and notes, what changed in the plan, a calendar from 
 - Click **Send to watch** in a session from today on to have Claude build it as a Garmin workout, schedule it and send it to your watch.
   This needs the [Garmin MCP server](https://github.com/Taxuspt/garmin_mcp) added to Claude Code as `garmin` with `claude mcp add --scope user`, and takes about a minute.
 
-The plan update runs [Claude Code](https://claude.com/claude-code) headless, so Claude Code must be installed and logged in on this computer.
-The server looks for `claude` on the `PATH`, then in `~/.local/bin`.
-Claude runs without tools in an empty temporary folder and only gets the data the server hands it.
-That data is your activities of the last 8 weeks, your weekly running of the last year, your health values of the last 4 weeks and their averages over the last 8 weeks, your goals and notes, and the current plan: updating the plan sends it to Claude.
+Open Settings (the gear at the top right) to choose who runs the coach, then click **Test** to check that it answers:
+
+- **Claude Code** runs headless, so it must be installed and logged in on this computer.
+  The server looks for `claude` on the `PATH`, then in `~/.local/bin`.
+  Claude runs without tools in an empty temporary folder and only gets the data the server hands it.
+  The data goes to Anthropic.
+- **Anthropic API key** sends the data to Anthropic.
+- **OpenAI API key** sends the data to OpenAI.
+- **Other address** sends the data to any server with an OpenAI-compatible API, such as Ollama, LM Studio or OpenRouter.
+  It stays on this computer when the address is on this computer.
+
+The keys are kept in `data/settings.json`, readable only by your user, and never sent to the page or committed.
+Without a choice, the coach is Claude Code.
+Updating the plan sends your activities of the last 8 weeks, your weekly running of the last year, your health values of the last 4 weeks and their averages over the last 8 weeks, your goals and notes, and the current plan.
 The activities are sent with their names, which can contain place names.
-The server checks the plan Claude returns and keeps the old plan if it is not valid.
+The server checks the plan the coach returns and keeps the old plan if it is not valid.
+Send to watch always uses Claude Code with the Garmin MCP server, whichever coach you chose.
 `npm run coach` updates the plan in the terminal.
 
 ## Best efforts
@@ -149,6 +160,8 @@ It looks for Chrome in the usual places, set `CHROME` to its path if it is somew
   - `detail/` - activity page: summary, laps, HR zones, and the recording.
     `recording.svelte.ts` keeps the map (`TrackMap.svelte`) and the charts (`Chart.svelte`) in sync.
   - `overview/` - overview page: totals, bar chart, records (`records.ts`) and best times per year (`best-by-year.ts`)
+  - `settings/` - the Settings page: the Garmin key (`Settings.svelte`) and the coach card (`CoachCard.svelte`, `coach-label.ts`), with `SecretInput.svelte` for keys.
+    `settings-data.svelte.ts` loads and saves the settings and tests the coach.
   - `coach/` - the coach: goals and notes, what changed, the calendar (`calendar.ts`), the phases, and health tiles and charts (`health.ts`).
     `coach-data.svelte.ts` loads the coach files from `data/`, saves the notes and sends sessions to the watch.
   - `workouts.ts` - which sessions can be sent to the watch, and whether a sent one is still up to date
@@ -159,6 +172,7 @@ It looks for Chrome in the usual places, set `CHROME` to its path if it is somew
   - `coach.ts` - asks Claude Code for an updated plan → `data/plan.json`
   - `coach-prompt.ts` - the coach's instructions and the data sent to Claude
   - `plan-check.ts` - checks the plan Claude returns, keeps past days safe and works out what changed
+  - `ask-coach.ts`, `api-coach.ts`, `coach-error.ts` - ask the coach chosen in Settings: Claude Code or one of the three HTTP providers
   - `claude.ts` - runs Claude Code headless with no tools, or only the Garmin MCP tools it is given
   - `workout.ts`, `workout-prompt.ts` - send a planned session to the watch as a Garmin workout → `data/workouts.json`
   - `import.ts` - Garmin data export → `data/`

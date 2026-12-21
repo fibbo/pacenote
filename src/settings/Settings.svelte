@@ -1,5 +1,7 @@
-<!-- The settings page: for now the Garmin Connect key. -->
+<!-- The settings page: the Garmin Connect key and the coach. -->
 <script lang="ts">
+  import CoachCard from "./CoachCard.svelte";
+  import SecretInput from "./SecretInput.svelte";
   import { updateSettings, settings } from "./settings-data.svelte";
 
   const KEY_URL = "https://connect.garmin.com/app/settings/personalApiToken";
@@ -54,14 +56,8 @@
               </span>
             </div>
             <div class="buttons">
-              <input
-                type="text"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                data-1p-ignore
-                data-lpignore="true"
-                aria-label="Garmin Connect key"
+              <SecretInput
+                label="Garmin Connect key"
                 placeholder={garmin.apiKey.set || garmin.fromEnv
                   ? "Paste a new key"
                   : "Paste your key"}
@@ -94,6 +90,7 @@
           </form>
         </div>
       </div>
+      <CoachCard />
     {/if}
   </div>
 </main>
@@ -135,22 +132,6 @@
   .buttons {
     display: flex;
     gap: 8px;
-  }
-  input {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0 10px;
-  }
-  input[aria-label="Garmin Connect key"] {
-    -webkit-text-security: disc;
-  }
-  input:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
   }
   button:disabled {
     opacity: 0.55;

@@ -1,6 +1,8 @@
 // Has the server sync with Garmin Connect, and keeps the progress for the sync panel.
 import { coach } from "./coach/coach-data.svelte";
 import type { SyncEvent } from "./data-format";
+import { coachLabel } from "./settings/coach-label";
+import { settings } from "./settings/settings-data.svelte";
 
 const HIDE_AFTER_MS = 5000;
 
@@ -66,7 +68,7 @@ function showEvent(event: SyncEvent) {
     if (event.state === "updating")
       showPanel(
         "busy",
-        "Claude Code is working on it. This can take a few minutes.",
+        `${settings.view ? coachLabel(settings.view.coach) : "Claude Code"} is working on it. This can take a few minutes.`,
       );
   }
 }
