@@ -63,9 +63,15 @@
       (provider === "compatible" &&
         address.trim() !== (coach.compatible.address ?? "")),
   );
+  const needsKey = $derived(
+    (provider === "anthropic" || provider === "openai") &&
+      !key?.set &&
+      !keys[provider].trim(),
+  );
   const complete = $derived(
-    provider !== "compatible" ||
-      (!!address.trim() && !!models.compatible.trim()),
+    !needsKey &&
+      (provider !== "compatible" ||
+        (!!address.trim() && !!models.compatible.trim())),
   );
 
   function payload() {
@@ -80,13 +86,28 @@
     };
   }
 
-  async function change(update: Parameters<typeof updateSettings>[0]) {
+  function resetForm() {
+    const c = settings.view!.coach;
+    provider = c.provider;
+    address = c.compatible.address ?? "";
+    models = {
+      anthropic: c.anthropic.model ?? "",
+      openai: c.openai.model ?? "",
+      compatible: c.compatible.model ?? "",
+    };
+    keys = { anthropic: "", openai: "", compatible: "" };
+  }
+
+  async function change(
+    update: Parameters<typeof updateSettings>[0],
+    saved = false,
+  ) {
     busy = true;
     error = "";
     result = null;
     try {
       await updateSettings(update);
-      if (keyed) keys[keyed] = "";
+      if (saved) resetForm();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -108,7 +129,7 @@
     <form
       onsubmit={(e) => {
         e.preventDefault();
-        void change({ coach: payload() });
+        void change({ coach: payload() }, true);
       }}
     >
       <div class="field">
@@ -201,16 +222,19 @@
           onclick={test}>Test</button
         >
         {#if testing}
-          <span class="state">Testing...</span>
-        {:else if result?.ok}
-          <span class="state"
-            >✓ Answered in {Math.max(1, Math.round(result.ms / 1000))} s</span
-          >
-        {:else if result}
-          <span class="error">{result.error}</span>
+          <span class="state" role="status">Testing...</span>
+        {:else if !dirty && result}
+          {#if result.ok}
+            <span class="state" role="status"
+              >✓ Answered in {Math.max(1, Math.round(result.ms / 1000))} s</span
+            >
+          {:else}
+            <span class="error" role="status">{result.error}</span>
+          {/if}
         {/if}
       </div>
-      {#if error}<p class="error">{error}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if needsKey}<p class="muted">Add your key to use this coach.</p>{/if}
       <p class="muted">
         Where your data goes: {WHERE[provider]}
         <br />
@@ -223,10 +247,6 @@
 </div>
 
 <style>
-  form {
-    display: grid;
-    gap: 10px;
-  }
   .field {
     display: grid;
     grid-template-columns: 110px 1fr;
@@ -255,43 +275,8 @@
     margin: 0;
     align-self: center;
   }
-  .state {
-    color: var(--text-2);
-    font-size: 13px;
-  }
-  .buttons {
-    display: flex;
-    gap: 8px;
-  }
   .actions {
     align-items: center;
-  }
-  input[type="text"] {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0 10px;
-  }
-  input[type="text"]:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
-  }
-  button:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-  .muted {
-    margin: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .error {
-    margin: 0;
-    color: var(--bad);
-    font-size: 13px;
   }
   @media (max-width: 760px) {
     .field {

@@ -115,40 +115,11 @@
     margin: 0;
     font-size: 14px;
   }
-  form {
-    display: grid;
-    gap: 10px;
-  }
   .row-h {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px 12px;
-  }
-  .state {
-    color: var(--text-2);
-    font-size: 13px;
-  }
-  .buttons {
-    display: flex;
-    gap: 8px;
-  }
-  button:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-  .muted {
-    margin: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  a {
-    color: var(--accent);
-  }
-  .error {
-    margin: 0;
-    color: var(--bad);
-    font-size: 13px;
   }
   @media (max-width: 760px) {
     .st-inner {

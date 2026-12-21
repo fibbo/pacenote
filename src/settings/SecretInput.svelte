@@ -28,17 +28,6 @@
 
 <style>
   input {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0 10px;
     -webkit-text-security: disc;
-  }
-  input:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
   }
 </style>

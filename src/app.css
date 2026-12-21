@@ -280,3 +280,47 @@ tr.active td {
     display: none;
   }
 }
+
+/* The Settings page */
+.st form {
+  display: grid;
+  gap: 10px;
+}
+.st .state {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.st .buttons {
+  display: flex;
+  gap: 8px;
+}
+.st button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.st .muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.st a {
+  color: var(--accent);
+}
+.st .error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+}
+.st input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 10px;
+}
+.st input[type="text"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
