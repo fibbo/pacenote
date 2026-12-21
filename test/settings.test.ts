@@ -26,9 +26,17 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+const noCoach = (): Settings["coach"] => ({
+  provider: "claude-code",
+  anthropic: { apiKey: null, model: null },
+  openai: { apiKey: null, model: null },
+  compatible: { address: null, apiKey: null, model: null },
+});
+
 const withKey = (apiKey: string | null): Settings => ({
   version: 1,
   garmin: { apiKey },
+  coach: noCoach(),
 });
 
 const mode = () => statSync(join(dir, "settings.json")).mode & 0o777;
@@ -101,19 +109,19 @@ test("a bad update is refused", () => {
 
 test("the view shows the last 4 characters and nothing more", () => {
   const view = settingsView(withKey("abcdefgh3fa1"), {});
-  assert.deepEqual(view, {
-    garmin: { apiKey: { set: true, last4: "3fa1" }, fromEnv: false },
-    sources: ["garmin"],
+  assert.deepEqual(view.garmin, {
+    apiKey: { set: true, last4: "3fa1" },
+    fromEnv: false,
   });
+  assert.deepEqual(view.sources, ["garmin"]);
   assert.ok(!JSON.stringify(view).includes("abcdefgh"));
 });
 
 test("the view reports the key from the environment", () => {
   const env = { GARMIN_API_KEY: "envkey" };
-  assert.deepEqual(settingsView(withKey(null), env), {
-    garmin: { apiKey: { set: false }, fromEnv: true },
-    sources: ["garmin"],
-  });
+  const view = settingsView(withKey(null), env);
+  assert.deepEqual(view.garmin, { apiKey: { set: false }, fromEnv: true });
+  assert.deepEqual(view.sources, ["garmin"]);
   assert.deepEqual(settingsView(withKey(null), {}).sources, []);
 });
 
@@ -168,4 +176,154 @@ test("the error for a cut-off file does not quote the key", () => {
     () => readSettings(dir),
     (error) => error instanceof UserError && !/secretkey/.test(error.message),
   );
+});
+
+const coachUpdate = (settings: Settings, coach: unknown) =>
+  applyUpdate(settings, { coach });
+
+test("a settings file from before the coach section reads as Claude Code", () => {
+  writeFileSync(
+    join(dir, "settings.json"),
+    '{"version": 1, "garmin": {"apiKey": "k"}}',
+  );
+  assert.deepEqual(readSettings(dir).coach, noCoach());
+});
+
+test("saving the Garmin key keeps the coach as it was", () => {
+  const coach = coachUpdate(withKey(null), {
+    provider: "openai",
+    openai: { apiKey: "sk-5678", model: "gpt-x" },
+  });
+  const saved = applyUpdate(coach, { garmin: { apiKey: "abc123" } });
+  assert.deepEqual(saved.coach, coach.coach);
+  writeSettings(dir, saved);
+  assert.deepEqual(readSettings(dir), saved);
+});
+
+test("switching the provider keeps every provider's key and model", () => {
+  let s = coachUpdate(withKey(null), {
+    provider: "anthropic",
+    anthropic: { apiKey: "sk-ant-1234", model: "claude-sonnet-5-5" },
+  });
+  s = coachUpdate(s, { provider: "openai", openai: { apiKey: "sk-5678" } });
+  s = coachUpdate(s, { provider: "anthropic", anthropic: { apiKey: "" } });
+  assert.equal(s.coach.provider, "anthropic");
+  assert.equal(s.coach.anthropic.apiKey, "sk-ant-1234");
+  assert.equal(s.coach.anthropic.model, "claude-sonnet-5-5");
+  assert.equal(s.coach.openai.apiKey, "sk-5678");
+});
+
+test("an empty model means the default", () => {
+  let s = coachUpdate(withKey(null), { anthropic: { model: "m1" } });
+  assert.equal(s.coach.anthropic.model, "m1");
+  s = coachUpdate(s, { anthropic: { model: "  " } });
+  assert.equal(s.coach.anthropic.model, null);
+  const view = settingsView(s, {}, false).coach;
+  assert.equal(view.anthropic.defaultModel, "claude-opus-5-5");
+  assert.equal(view.openai.defaultModel, "gpt-6.3-astra");
+});
+
+test("the address is checked and kept without a trailing slash", () => {
+  const s = coachUpdate(withKey(null), {
+    compatible: { address: " http://localhost:11434/v1/ " },
+  });
+  assert.equal(s.coach.compatible.address, "http://localhost:11434/v1");
+  assert.equal(
+    coachUpdate(s, { compatible: { address: "" } }).coach.compatible.address,
+    null,
+  );
+  for (const address of ["ftp://x", "localhost:11434", "x".repeat(501)])
+    assert.throws(
+      () => coachUpdate(s, { compatible: { address } }),
+      SettingsError,
+      address,
+    );
+});
+
+test("removes a coach key", () => {
+  let s = coachUpdate(withKey(null), {
+    openai: { apiKey: "sk-5678" },
+    anthropic: { apiKey: "sk-ant-1234" },
+  });
+  s = applyUpdate(s, { remove: ["coach.openai.apiKey"] });
+  assert.equal(s.coach.openai.apiKey, null);
+  assert.equal(s.coach.anthropic.apiKey, "sk-ant-1234");
+});
+
+test("the view never shows a full coach key", () => {
+  const s = coachUpdate(withKey(null), {
+    anthropic: { apiKey: "sk-ant-secret-wxyz" },
+    compatible: {
+      address: "http://localhost:1/v1",
+      apiKey: "local-secret-9876",
+    },
+  });
+  const view = settingsView(s, {}, true);
+  assert.deepEqual(view.coach.anthropic.apiKey, { set: true, last4: "wxyz" });
+  assert.deepEqual(view.coach.compatible.apiKey, { set: true, last4: "9876" });
+  assert.deepEqual(view.coach.openai.apiKey, { set: false });
+  assert.ok(!JSON.stringify(view).includes("secret"));
+});
+
+test("the view says whether Claude Code was found", () => {
+  assert.equal(
+    settingsView(withKey(null), {}, false).coach.claudeCode.found,
+    false,
+  );
+  assert.equal(
+    settingsView(withKey(null), {}, true).coach.claudeCode.found,
+    true,
+  );
+  assert.equal(settingsView(withKey(null), {}).coach.claudeCode.found, false);
+});
+
+test("rejects an unknown provider", () => {
+  for (const provider of ["gemini", 5, null])
+    assert.throws(
+      () => coachUpdate(withKey(null), { provider }),
+      SettingsError,
+    );
+});
+
+test("rejects a bad coach update", () => {
+  const bad = [
+    { other: 1 },
+    { anthropic: { other: 1 } },
+    { openai: { address: "http://x" } },
+    { anthropic: { model: "has space" } },
+    { anthropic: { model: "m".repeat(101) } },
+    { anthropic: { model: 5 } },
+    { openai: { apiKey: "a b" } },
+    { openai: "key" },
+    "openai",
+  ];
+  for (const coach of bad)
+    assert.throws(
+      () => coachUpdate(withKey(null), coach),
+      SettingsError,
+      JSON.stringify(coach),
+    );
+});
+
+test("a key error names the provider", () => {
+  assert.throws(
+    () => coachUpdate(withKey(null), { anthropic: { apiKey: "a b" } }),
+    { message: "The Anthropic key can't contain spaces." },
+  );
+});
+
+test("a stored coach section with a wrong type can't be read", () => {
+  for (const coach of [
+    { anthropic: { apiKey: 5 } },
+    { provider: "gemini" },
+    { compatible: { address: 5 } },
+    { openai: { model: [] } },
+    "claude-code",
+  ]) {
+    writeFileSync(
+      join(dir, "settings.json"),
+      JSON.stringify({ version: 1, garmin: {}, coach }),
+    );
+    assert.throws(() => readSettings(dir), UserError, JSON.stringify(coach));
+  }
 });

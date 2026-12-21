@@ -294,20 +294,48 @@ export type SecretView = { set: false } | { set: true; last4: string };
 
 export type SyncSource = "garmin";
 
+export type CoachProvider =
+  "claude-code" | "anthropic" | "openai" | "compatible";
+
+export type SecretName =
+  | "garmin.apiKey"
+  | "coach.anthropic.apiKey"
+  | "coach.openai.apiKey"
+  | "coach.compatible.apiKey";
+
+export interface CoachView {
+  provider: CoachProvider;
+  /** Claude Code was found on this computer */
+  claudeCode: { found: boolean };
+  anthropic: { apiKey: SecretView; model: string | null; defaultModel: string };
+  openai: { apiKey: SecretView; model: string | null; defaultModel: string };
+  compatible: {
+    address: string | null;
+    apiKey: SecretView;
+    model: string | null;
+  };
+}
+
 export interface SettingsView {
   garmin: {
     apiKey: SecretView;
     /** The settings have no key but GARMIN_API_KEY is set */
     fromEnv: boolean;
   };
+  coach: CoachView;
   /** The sources the Sync button can sync */
   sources: SyncSource[];
 }
 
-export type SecretName = "garmin.apiKey";
-
 export interface SettingsUpdate {
   /** An empty secret keeps the stored one */
   garmin?: { apiKey?: string };
+  coach?: {
+    provider?: CoachProvider;
+    /** An empty model means the default, an empty address clears it */
+    anthropic?: { apiKey?: string; model?: string };
+    openai?: { apiKey?: string; model?: string };
+    compatible?: { address?: string; apiKey?: string; model?: string };
+  };
   remove?: SecretName[];
 }
