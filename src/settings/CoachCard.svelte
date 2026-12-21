@@ -89,13 +89,10 @@
   function resetForm() {
     const c = settings.view!.coach;
     provider = c.provider;
-    address = c.compatible.address ?? "";
-    models = {
-      anthropic: c.anthropic.model ?? "",
-      openai: c.openai.model ?? "",
-      compatible: c.compatible.model ?? "",
-    };
-    keys = { anthropic: "", openai: "", compatible: "" };
+    if (provider === "claude-code") return;
+    models[provider] = c[provider].model ?? "";
+    keys[provider] = "";
+    if (provider === "compatible") address = c.compatible.address ?? "";
   }
 
   async function change(
