@@ -1,16 +1,8 @@
-// Syncs activities from Garmin Connect into data/ with the Garmin Connect Personal API.
-// The key comes from data/settings.json, else from GARMIN_API_KEY.
+// Syncs activities and health from Garmin Connect into data/, on top of an import or an empty folder, then asks Claude Code to update the training plan.
+// With --only plan it only updates the plan, and with --upload <dir> it adds the files in <dir> instead (see upload.ts) and removes <dir>.
+// When the server starts it, it sends its progress as SyncEvent messages instead of printing it.
 //
 // Usage: npm run sync [-- --out data]
-//
-// Refreshes the summaries of all activities, downloads the .fit files that are
-// missing in data/fit/ and then asks Claude Code to update the training plan.
-// It works on top of an imported export or on an empty data/ folder.
-//
-// With --only plan it does just the plan update. With --upload <dir> it adds the
-// activities of the uploaded files in <dir> (see upload.ts) and removes <dir>.
-// When the server starts it as a child process, it sends its progress as
-// SyncEvent messages instead of printing it.
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { Summary, SyncEvent } from "../src/data-format.ts";

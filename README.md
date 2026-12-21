@@ -96,8 +96,9 @@ The key is kept in `data/settings.json`, readable only by your user, and never s
 To add activities from any watch, open Settings and click **Add .fit or .zip files**, or use the same button on the first screen of an empty Pacenote.
 Pick several `.fit` files at once, or a `.zip` with many of them.
 Each file becomes an activity, or one per session for a multisport file.
-A file of an activity that is already here is skipped, so adding the same files twice is safe.
+A file of an activity that is already here only adds its recording when it has none, so adding the same files twice is safe.
 The files of one go can be 200 MB together at most, so add a large export in smaller groups.
+For a full Garmin data export, use [`npm run import`](#import-an-export) instead.
 
 ## Import an export
 
