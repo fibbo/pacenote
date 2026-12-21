@@ -2,21 +2,32 @@
 //
 // Usage: npm run serve [-- --port 8000 --open]
 //
-// Only listens on 127.0.0.1. GET /api/sync says whether a sync is running.
-// POST /api/sync starts one, unless one is running already, and streams its
-// SyncEvents as JSON lines until it ends. POST /api/sync?only=plan runs just the
-// plan update. POST /api/coach saves the notes for the coach. POST /api/coach/test
+// Only listens on 127.0.0.1. GET /api/sync says whether a run is going and of
+// which kind. POST /api/sync starts a sync, unless a run is going already, and
+// streams its SyncEvents as JSON lines until it ends. POST /api/sync?only=plan
+// runs just the plan update. POST /api/upload takes .fit and .zip files as
+// multipart/form-data, adds their activities in a run and streams it the same
+// way. POST /api/coach saves the notes for the coach. POST /api/coach/test
 // asks the chosen coach for a tiny answer, to check that it works. POST /api/workout
 // sends a planned session to the watch through Claude Code, one at a time.
 // GET and PUT /api/settings show and change the keys, which never leave the server.
 import { execFile, fork } from "node:child_process";
-import { createReadStream, type Stats, statSync } from "node:fs";
+import {
+  createReadStream,
+  mkdtempSync,
+  rmSync,
+  type Stats,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import {
   createServer,
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
+import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
+import { Readable } from "node:stream";
 import { parseArgs } from "node:util";
 import type { SyncEvent } from "../src/data-format.ts";
 import { todayLocal } from "../src/days.ts";
@@ -36,6 +47,7 @@ import {
   settingsView,
   writeSettings,
 } from "./settings.ts";
+import { UPLOAD_NAMES } from "./upload.ts";
 import { WORKOUT_SCHEMA, WORKOUT_SYSTEM_PROMPT } from "./workout-prompt.ts";
 import { SendError, sendWorkout } from "./workout.ts";
 
@@ -64,7 +76,10 @@ const url = `http://localhost:${port}/`;
 /** Other host names could point here through DNS rebinding, so only these are served. */
 const HOSTS = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 
+type RunKind = "sync" | "plan" | "upload";
+
 interface SyncRun {
+  kind: RunKind;
   events: SyncEvent[];
   listeners: Set<(event: SyncEvent | null) => void>;
 }
@@ -77,8 +92,9 @@ function logLine(event: SyncEvent): string {
   return event.type === "saved" ? "Saved" : event.text;
 }
 
-function startSync(args: string[]): SyncRun {
-  const run: SyncRun = { events: [], listeners: new Set() };
+function startSync(kind: RunKind, args: string[], onEnd?: () => void): SyncRun {
+  const run: SyncRun = { kind, events: [], listeners: new Set() };
+  current = run;
   const emit = (event: SyncEvent | null) => {
     if (event) {
       run.events.push(event);
@@ -101,14 +117,14 @@ function startSync(args: string[]): SyncRun {
         text: `The sync stopped unexpectedly (exit code ${code}). The terminal running the server shows the details.`,
       });
     current = null;
+    onEnd?.();
     emit(null);
   });
-  console.log("Sync started");
+  console.log(`Run started (${kind})`);
   return run;
 }
 
-function streamSync(res: ServerResponse, args: string[]) {
-  const run = (current ??= startSync(args));
+function streamSync(res: ServerResponse, run: SyncRun) {
   res.writeHead(200, {
     "Content-Type": "application/x-ndjson",
     "Cache-Control": "no-store",
@@ -390,6 +406,91 @@ async function sendToWatch(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+const MAX_UPLOAD = 200 * 1024 * 1024;
+const MAX_NAME = 200;
+const UPLOAD_BUSY = "A sync is running. Add the files when it is done.";
+
+class TooLarge extends Error {}
+
+/** The request body, with an error thrown once it goes over the cap */
+async function* capped(req: IncomingMessage) {
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_UPLOAD) throw new TooLarge();
+    yield chunk;
+  }
+}
+
+function tooLarge(res: ServerResponse, req: IncomingMessage) {
+  res.writeHead(413, {
+    "Content-Type": "text/plain; charset=utf-8",
+    Connection: "close",
+  });
+  res.end(
+    "The files are larger than 200 MB together. Add them in smaller groups.",
+    () => req.destroy(),
+  );
+}
+
+const uploadExtension = (name: string) => {
+  const extension = extname(name.toLowerCase());
+  return extension === ".fit" || extension === ".zip" ? extension : ".other";
+};
+
+async function handleUpload(
+  req: IncomingMessage,
+  res: ServerResponse,
+  host: string,
+) {
+  if (current) return send(res, 409, UPLOAD_BUSY);
+  if (Number(req.headers["content-length"]) > MAX_UPLOAD)
+    return tooLarge(res, req);
+  let form: FormData;
+  try {
+    form = await new Request(`http://${host}/api/upload`, {
+      method: "POST",
+      headers: { "content-type": req.headers["content-type"] ?? "" },
+      body: Readable.toWeb(Readable.from(capped(req))) as ReadableStream,
+      duplex: "half",
+    } as RequestInit).formData();
+  } catch (error) {
+    if (
+      error instanceof TooLarge ||
+      (error instanceof Error && error.cause instanceof TooLarge)
+    )
+      return tooLarge(res, req);
+    return send(res, 400, "The upload could not be read");
+  }
+  const files = form.getAll("files").filter((f) => f instanceof File);
+  if (!files.length) return send(res, 400, "No files were sent");
+  const data = await Promise.all(files.map((f) => f.arrayBuffer()));
+  // No await from here on, so two uploads can't both start a run
+  if (current) return send(res, 409, UPLOAD_BUSY);
+  const dir = mkdtempSync(join(tmpdir(), "pacenote-upload-"));
+  try {
+    const names = files.map((f) =>
+      f.name.split(/[/\\]/).pop()!.slice(0, MAX_NAME),
+    );
+    files.forEach((file, index) =>
+      writeFileSync(
+        join(dir, `${index + 1}${uploadExtension(file.name)}`),
+        new Uint8Array(data[index]),
+      ),
+    );
+    writeFileSync(join(dir, UPLOAD_NAMES), JSON.stringify(names));
+    const run = startSync("upload", ["--upload", dir], () =>
+      rmSync(dir, { recursive: true, force: true }),
+    );
+    streamSync(res, run);
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    console.error(error);
+    if (!res.headersSent) send(res, 500, "The files could not be added");
+    else res.end();
+  }
+}
+
 const server = createServer((req, res) => {
   const host = req.headers.host ?? "";
   if (!HOSTS.has(host)) return send(res, 403, "Forbidden");
@@ -400,15 +501,26 @@ const server = createServer((req, res) => {
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
       });
-      return res.end(JSON.stringify({ running: !!current }));
+      return res.end(
+        JSON.stringify({ running: !!current, kind: current?.kind ?? null }),
+      );
     }
     // Other sites can send a POST to localhost too. Browsers add their origin.
     if (req.method === "POST" && req.headers.origin === `http://${host}`)
       return streamSync(
         res,
-        searchParams.get("only") === "plan" ? ["--only", "plan"] : [],
+        current ??
+          (searchParams.get("only") === "plan"
+            ? startSync("plan", ["--only", "plan"])
+            : startSync("sync", [])),
       );
     return send(res, req.method === "POST" ? 403 : 405, "Not allowed");
+  }
+  if (path === "/api/upload") {
+    if (req.method !== "POST") return send(res, 405, "Not allowed");
+    if (req.headers.origin !== `http://${host}`)
+      return send(res, 403, "Not allowed");
+    return handleUpload(req, res, host);
   }
   if (path === "/api/settings") return handleSettings(req, res, host);
   if (path === "/api/coach/test") {
