@@ -7,10 +7,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, before, beforeEach, test } from "node:test";
 import {
   DATA_VERSION,
@@ -220,4 +220,13 @@ test("keeps the old plan when the provider fails", async () => {
       assert.equal(readPlan(dir), null);
     },
   );
+});
+
+test("reports a failed step when settings.json cannot be read", async (t) => {
+  t.mock.method(console, "error", () => {});
+  writeFileSync(join(dir, "settings.json"), "not json");
+  const events: SyncEvent[] = [];
+  assert.equal(await step({ force: true, bin: PLAN }, events), "failed");
+  const last = events.at(-1);
+  assert.ok(last?.type === "plan" && /settings\.json/.test(last.text));
 });

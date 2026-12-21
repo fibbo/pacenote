@@ -49,9 +49,8 @@ export async function askCoach(o: {
   if (coach.provider === "anthropic" || coach.provider === "openai") {
     const { apiKey, model } = coach[coach.provider];
     if (!apiKey) {
-      const name = coach.provider === "anthropic" ? "Anthropic" : "OpenAI";
       throw new CoachError(
-        `Add your ${name} key in Settings, or pick another coach.`,
+        `Add your ${apiName(coach.provider, "")} key in Settings, or pick another coach.`,
       );
     }
     return askApi({

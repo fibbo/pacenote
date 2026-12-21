@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
-import { askCoach } from "../server/ask-coach.ts";
+import { askCoach, coachName } from "../server/ask-coach.ts";
 import { CoachError } from "../server/coach-error.ts";
+import { readSettings } from "../server/settings.ts";
 
 const OK = join(import.meta.dirname, "fixtures", "fake-claude-ok.ts");
 const SCHEMA = { type: "object" };
@@ -14,7 +15,7 @@ const SCHEMA = { type: "object" };
 let dir: string;
 let server: Server;
 let address: string;
-let seen: { path: string; body: any }[];
+let seen: { path: string; headers: IncomingHttpHeaders; body: any }[];
 
 before(async () => {
   chmodSync(OK, 0o755);
@@ -22,7 +23,11 @@ before(async () => {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
-      seen.push({ path: req.url ?? "", body: JSON.parse(raw) });
+      seen.push({
+        path: req.url ?? "",
+        headers: req.headers,
+        body: JSON.parse(raw),
+      });
       res.writeHead(200, { "content-type": "application/json" });
       const text = '{"ok":true}';
       res.end(
@@ -130,5 +135,34 @@ test("reads the settings on every call", async () => {
   assert.deepEqual(
     seen.map((s) => s.path),
     ["/chat/completions", "/v1/messages"],
+  );
+});
+
+test("compatible without a key sends no authorization header", async () => {
+  settings({ provider: "compatible", compatible: { address, model: "m" } });
+  assert.deepEqual(await ask(), { ok: true });
+  assert.equal(seen[0].headers.authorization, undefined);
+});
+
+test("passes what through to the error", async () => {
+  settings({ provider: "compatible", compatible: { address, model: "m" } });
+  server.removeAllListeners("request");
+  server.on("request", (_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end("nope");
+  });
+  await assert.rejects(ask({ what: "test answer" }), /returned no test answer/);
+});
+
+test("names the coach", () => {
+  const name = (coach: object) => {
+    settings(coach);
+    return coachName(readSettings(dir).coach);
+  };
+  assert.equal(name({ provider: "claude-code" }), "Claude Code");
+  assert.equal(name({ provider: "anthropic" }), "Anthropic");
+  assert.equal(
+    name({ provider: "compatible", compatible: { address } }),
+    `The coach at ${new URL(address).host}`,
   );
 });
