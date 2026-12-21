@@ -312,6 +312,18 @@ test("a key error names the provider", () => {
   );
 });
 
+test("a key with an invisible character is refused without echoing it", () => {
+  const key = "sk-abc\u200bdef";
+  assert.throws(
+    () => coachUpdate(withKey(null), { anthropic: { apiKey: key } }),
+    (e) =>
+      e instanceof SettingsError &&
+      e.message ===
+        "The Anthropic key has a character that can't be in a key. Paste it again." &&
+      !e.message.includes("sk-abc"),
+  );
+});
+
 test("a stored coach section with a wrong type can't be read", () => {
   for (const coach of [
     { anthropic: { apiKey: 5 } },

@@ -179,6 +179,10 @@ function secretFrom(
     throw new SettingsError(`The ${name} key is too long.`);
   if (/[\s\p{Cc}]/u.test(secret))
     throw new SettingsError(`The ${name} key can't contain spaces.`);
+  if (/[^\x21-\x7e]/.test(secret))
+    throw new SettingsError(
+      `The ${name} key has a character that can't be in a key. Paste it again.`,
+    );
   return secret;
 }
 

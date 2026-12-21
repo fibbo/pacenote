@@ -51,6 +51,18 @@ export function apiName(provider: ApiProvider, address: string): string {
 
 type Json = Record<string, any>;
 
+const RETRY_STATUSES = [429, 503, 529];
+const DEFAULT_RETRY_MS = 5000;
+const MAX_RETRY_MS = 20_000;
+
+/** The wait asked for by the retry-after header in seconds, else a default. */
+function retryDelay(res: Response): number {
+  const seconds = Number(res.headers.get("retry-after"));
+  return res.headers.get("retry-after") && Number.isFinite(seconds)
+    ? Math.min(Math.max(seconds, 0) * 1000, MAX_RETRY_MS)
+    : DEFAULT_RETRY_MS;
+}
+
 async function post(
   url: string,
   headers: Record<string, string>,
@@ -59,6 +71,7 @@ async function post(
   timeoutMs: number,
   key: string | null,
   what: string,
+  notFoundHint = "",
 ): Promise<Json> {
   const secret = key || null;
   const hideKey = (text: string) =>
@@ -67,33 +80,55 @@ async function post(
     secret !== null &&
     (text.includes(secret) ||
       (secret.length >= 16 && text.includes(secret.slice(-4))));
+  const started = Date.now();
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (res.status === 401 || res.status === 403) {
-      await res.body?.cancel();
-      throw new CoachError(`${name} refused the key. Check it in Settings.`);
-    }
-    if (!res.ok) {
-      const message = await res
-        .json()
-        .then((b) => (b as Json)?.error?.message)
-        .catch(() => undefined);
-      const detail =
-        typeof message === "string" && message && !mentionsKey(message)
-          ? message.slice(0, MAX_DETAIL)
-          : res.statusText;
-      throw new CoachError(`${name} answered HTTP ${res.status}: ${detail}`);
-    }
-    const text = await res.text();
-    try {
-      return JSON.parse(text) as Json;
-    } catch {
-      throw new CoachError(`${name} returned no ${what}.`);
+    let retried = false;
+    for (;;) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs - (Date.now() - started)),
+      });
+      if (!retried && RETRY_STATUSES.includes(res.status)) {
+        const wait = retryDelay(res);
+        if (Date.now() - started + wait < timeoutMs) {
+          retried = true;
+          await res.body?.cancel();
+          await new Promise((r) => setTimeout(r, wait));
+          continue;
+        }
+      }
+      if (res.status === 401 || res.status === 403) {
+        if (!secret) {
+          await res.body?.cancel();
+          throw new CoachError(`${name} needs a key. Add it in Settings.`);
+        }
+        if (res.status === 401) {
+          await res.body?.cancel();
+          throw new CoachError(
+            `${name} refused the key. Check it in Settings.`,
+          );
+        }
+        const detail = await errorDetail(res, mentionsKey);
+        throw new CoachError(
+          `${name} refused the request: ${detail}. Check the key and its access in Settings.`,
+        );
+      }
+      if (!res.ok) {
+        const detail = await errorDetail(res, mentionsKey);
+        const hint =
+          res.status === 404 && notFoundHint
+            ? `${detail.replace(/\.$/, "")}. ${notFoundHint}`
+            : detail;
+        throw new CoachError(`${name} answered HTTP ${res.status}: ${hint}`);
+      }
+      const text = await res.text();
+      try {
+        return JSON.parse(text) as Json;
+      } catch {
+        throw new CoachError(`${name} returned no ${what}.`);
+      }
     }
   } catch (e) {
     if (e instanceof CoachError) throw e;
@@ -105,6 +140,20 @@ async function post(
     const message = cause instanceof Error ? cause.message : String(cause);
     throw new CoachError(`Could not reach ${name}: ${hideKey(message)}`);
   }
+}
+
+/** The error message of the answer, or the status text when it is missing or mentions the key. */
+async function errorDetail(
+  res: Response,
+  mentionsKey: (text: string) => boolean,
+): Promise<string> {
+  const message = await res
+    .json()
+    .then((b) => (b as Json)?.error?.message)
+    .catch(() => undefined);
+  return typeof message === "string" && message && !mentionsKey(message)
+    ? message.slice(0, MAX_DETAIL)
+    : res.statusText;
 }
 
 class Declined {}
@@ -160,6 +209,7 @@ export async function askApi(call: ApiCall): Promise<unknown> {
       call.timeoutMs,
       key,
       call.what,
+      provider === "compatible" ? "Check that the address ends in /v1." : "",
     );
 
   let answer: unknown;
@@ -179,7 +229,10 @@ export async function askApi(call: ApiCall): Promise<unknown> {
             max_tokens: MAX_TOKENS,
             system: systemPrompt,
             messages: [{ role: "user", content: prompt }],
-            output_config: { format: { type: "json_schema", schema } },
+            output_config: {
+              effort: "high",
+              format: { type: "json_schema", schema },
+            },
             ...(fallbacks ? { fallbacks: "default" } : {}),
           },
         ),

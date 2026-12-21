@@ -105,6 +105,7 @@ test("anthropic: sends the schema and returns the parsed answer", async () => {
     type: "json_schema",
     schema: SCHEMA,
   });
+  assert.equal(seen.body.output_config.effort, "high");
   assert.equal(seen.body.fallbacks, "default");
   assert.equal(seen.body.system, "system text");
   assert.equal(seen.body.max_tokens, 32000);
@@ -183,13 +184,77 @@ test("a refused key gives a fixed message without the key", async () => {
       e.message === "OpenAI refused the key. Check it in Settings." &&
       !e.message.includes(KEY.slice(-6)),
   );
-  reply(403, {});
+  reply(401, {});
+  await assert.rejects(askApi(call("anthropic")), {
+    message: "Anthropic refused the key. Check it in Settings.",
+  });
+});
+
+test("a 401 or 403 without a key says a key is needed", async () => {
+  for (const status of [401, 403]) {
+    reply(status, {});
+    await assert.rejects(askApi(call("compatible")), {
+      message: `The coach at ${new URL(address).host} needs a key. Add it in Settings.`,
+    });
+  }
+});
+
+test("a 403 with a key shows the detail, unless it mentions the key", async () => {
+  reply(403, { error: { message: "No access to this model" } });
+  await assert.rejects(askApi(call("anthropic")), {
+    message:
+      "Anthropic refused the request: No access to this model. Check the key and its access in Settings.",
+  });
+  reply(403, { error: { message: `Key ${KEY} may not do this` } });
   await assert.rejects(
     askApi(call("anthropic")),
     (e) =>
       e instanceof CoachError &&
-      e.message === "Anthropic refused the key. Check it in Settings.",
+      !e.message.includes(KEY) &&
+      e.message.startsWith("Anthropic refused the request: "),
   );
+});
+
+test("a 404 from the other address hints at /v1", async () => {
+  reply(404, { error: { message: "not found" } });
+  await assert.rejects(askApi(call("compatible")), {
+    message: `The coach at ${new URL(address).host} answered HTTP 404: not found. Check that the address ends in /v1.`,
+  });
+  await assert.rejects(askApi(call("openai")), {
+    message: "OpenAI answered HTTP 404: not found",
+  });
+});
+
+function answerAfter(statuses: number[], headers: Record<string, string>) {
+  let n = 0;
+  handler = (_req, res) => {
+    const status = statuses[Math.min(n++, statuses.length - 1)];
+    res.writeHead(status, { "content-type": "application/json", ...headers });
+    res.end(JSON.stringify(status === 200 ? anthropicOk() : {}));
+  };
+  return () => n;
+}
+
+test("a 429 is retried once after the retry-after wait", async () => {
+  const count = answerAfter([429, 200], { "retry-after": "0" });
+  assert.deepEqual(await askApi(call("anthropic")), { ok: true });
+  assert.equal(count(), 2);
+});
+
+test("a second 429 gives the normal error", async () => {
+  const count = answerAfter([429], { "retry-after": "0" });
+  await assert.rejects(askApi(call("anthropic")), {
+    message: /^Anthropic answered HTTP 429/,
+  });
+  assert.equal(count(), 2);
+});
+
+test("no retry when the wait does not fit in the timeout", async () => {
+  const count = answerAfter([429, 200], { "retry-after": "30" });
+  await assert.rejects(askApi(call("anthropic", { timeoutMs: 5000 })), {
+    message: /^Anthropic answered HTTP 429/,
+  });
+  assert.equal(count(), 1);
 });
 
 test("an HTTP error drops a message that contains the key", async () => {
@@ -299,7 +364,7 @@ test("the compatible name is built from the address host", async () => {
   reply(401, {});
   const host = new URL(address).host;
   assert.equal(apiName("compatible", address), `The coach at ${host}`);
-  await assert.rejects(askApi(call("compatible")), {
+  await assert.rejects(askApi(call("compatible", { key: "ollama" })), {
     message: `The coach at ${host} refused the key. Check it in Settings.`,
   });
 });
@@ -350,7 +415,7 @@ test("a body that never ends times out", async () => {
 test("a short key only hides the whole key", async () => {
   reply(404, { error: { message: "model 'llama3' not found" } });
   await assert.rejects(askApi(call("compatible", { key: "ollama" })), {
-    message: `The coach at ${new URL(address).host} answered HTTP 404: model 'llama3' not found`,
+    message: `The coach at ${new URL(address).host} answered HTTP 404: model 'llama3' not found. Check that the address ends in /v1.`,
   });
   reply(400, { error: { message: "bad ollama" } });
   await assert.rejects(

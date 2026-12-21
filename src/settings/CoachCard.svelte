@@ -205,6 +205,13 @@
           />
         </label>
       {/if}
+      {#if provider === "compatible"}
+        <p class="muted">
+          A small context cuts the prompt without an error. For Ollama set
+          OLLAMA_CONTEXT_LENGTH to at least 32768. For LM Studio load the model
+          with a context length of at least 32k.
+        </p>
+      {/if}
       <div class="buttons actions">
         <button
           class="icon-btn"

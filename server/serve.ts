@@ -301,6 +301,7 @@ const TEST_SCHEMA = {
 async function testCoach(res: ServerResponse) {
   const started = Date.now();
   try {
+    const name = coachName(readSettings(DATA_DIR).coach);
     const answer = await askCoach({
       out: DATA_DIR,
       systemPrompt:
@@ -313,7 +314,7 @@ async function testCoach(res: ServerResponse) {
     if ((answer as { ok?: unknown }).ok !== true)
       return sendJson(res, {
         ok: false,
-        error: `${coachName(readSettings(DATA_DIR).coach)} answered, but not as expected.`,
+        error: `${name} answered, but not as expected.`,
       });
     sendJson(res, { ok: true, ms: Date.now() - started });
   } catch (error) {

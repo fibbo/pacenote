@@ -56,6 +56,7 @@ Open Settings (the gear at the top right) to choose who runs the coach, then cli
 - **OpenAI API key** sends the data to OpenAI.
 - **Other address** sends the data to any server with an OpenAI-compatible API, such as Ollama, LM Studio or OpenRouter.
   It stays on this computer when the address is on this computer.
+  A model with a small context cuts the prompt without an error, so for Ollama set `OLLAMA_CONTEXT_LENGTH` to at least 32768, and for LM Studio load the model with a context length of at least 32k.
 
 The keys are kept in `data/settings.json`, readable only by your user, and never sent to the page or committed.
 Without a choice, the coach is Claude Code.
