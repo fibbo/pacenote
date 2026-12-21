@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   mkdtempSync,
@@ -8,6 +9,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, before, beforeEach, test } from "node:test";
 import {
   DATA_VERSION,
@@ -156,4 +159,65 @@ test("reports a failed step when plan.json has a bad shape", async (t) => {
     JSON.stringify({ version: PLAN_VERSION }),
   );
   assert.equal(await step({ force: false, bin: PLAN }), "failed");
+});
+
+async function withFakeCoach(
+  status: number,
+  body: (draft: string) => unknown,
+  run: (address: string) => Promise<void>,
+) {
+  const draft = JSON.parse(
+    execFileSync(PLAN, { input: "" }).toString(),
+  ).structured_output;
+  const server: Server = createServer((_req, res) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body(JSON.stringify(draft))));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+function useCompatible(address: string) {
+  writeFileSync(
+    join(dir, "settings.json"),
+    JSON.stringify({
+      version: 1,
+      garmin: { apiKey: null },
+      coach: { provider: "compatible", compatible: { address, model: "m" } },
+    }),
+  );
+}
+
+test("updates the plan with an API provider", async () => {
+  await withFakeCoach(
+    200,
+    (draft) => ({
+      choices: [{ finish_reason: "stop", message: { content: draft } }],
+    }),
+    async (address) => {
+      useCompatible(address);
+      assert.equal(await step({ force: true, bin: LOGGED_OUT }), "updated");
+      assert.equal(readPlan(dir)!.days.length, 35);
+    },
+  );
+});
+
+test("keeps the old plan when the provider fails", async () => {
+  await withFakeCoach(
+    500,
+    () => ({ error: { message: "boom" } }),
+    async (address) => {
+      useCompatible(address);
+      const events: SyncEvent[] = [];
+      assert.equal(await step({ force: true, bin: PLAN }, events), "failed");
+      const last = events.at(-1);
+      assert.ok(last?.type === "plan" && last.text.startsWith("The coach at"));
+      assert.equal(readPlan(dir), null);
+    },
+  );
 });

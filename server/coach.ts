@@ -1,4 +1,4 @@
-// Asks Claude Code for an updated training plan and saves it as data/plan.json.
+// Asks the coach chosen in Settings for an updated training plan and saves it as data/plan.json.
 //
 // Usage: npm run coach [-- --out data]
 //
@@ -10,7 +10,8 @@ import {
   type SyncEvent,
 } from "../src/data-format.ts";
 import { type Day, timeLocal, todayLocal } from "../src/days.ts";
-import { ClaudeError, findClaude, runClaude } from "./claude.ts";
+import { askCoach } from "./ask-coach.ts";
+import { CoachError } from "./coach-error.ts";
 import { buildPrompt, COACH_SYSTEM_PROMPT } from "./coach-prompt.ts";
 import {
   DATA_DIR,
@@ -45,6 +46,7 @@ async function updatePlan(
     force: boolean;
     today?: Day;
     bin?: string | null;
+    addresses?: { anthropic?: string; openai?: string };
     timeoutMs?: number;
   },
 ): Promise<"updated" | "unchanged" | "failed"> {
@@ -79,8 +81,10 @@ async function updatePlan(
   report({ type: "plan", state: "updating", text: "Updating the plan" });
   try {
     const draft = checkDraft(
-      await runClaude({
-        bin: o.bin === undefined ? findClaude() : o.bin,
+      await askCoach({
+        out,
+        bin: o.bin,
+        addresses: o.addresses,
         prompt: buildPrompt({
           today,
           time: timeLocal(new Date()),
@@ -114,7 +118,7 @@ async function updatePlan(
     report({ type: "plan", state, text: draft.note.title });
     return state;
   } catch (error) {
-    if (!(error instanceof ClaudeError || error instanceof PlanError))
+    if (!(error instanceof CoachError || error instanceof PlanError))
       throw error;
     report({ type: "plan", state: "failed", text: error.message });
     return "failed";

@@ -73,7 +73,7 @@ export async function runClaude(o: {
 }): Promise<unknown> {
   if (o.bin === null)
     throw new ClaudeError(
-      "Claude Code was not found. Install it, or check that the claude command runs in a terminal. The coach runs on Claude Code.",
+      "Claude Code was not found. Check that the claude command runs in a terminal. Install it, or pick another coach in Settings.",
     );
   const cwd = mkdtempSync(join(tmpdir(), "pacenote-"));
   try {
