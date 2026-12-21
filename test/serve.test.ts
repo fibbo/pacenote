@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-let dir: string;
+let dir = "";
 let port: number;
 let server: ChildProcess;
 const settingsFile = () => join(dir, "settings.json");
@@ -74,19 +74,23 @@ before(async () => {
     env,
     stdio: "ignore",
   });
+  let exited = false;
+  server.on("exit", () => (exited = true));
   for (let tries = 0; ; tries++) {
+    if (exited) throw new Error("The server stopped before it answered");
+    if (tries > 100) throw new Error("The server did not start");
     try {
       if ((await call("GET", "/api/sync")).status === 200) break;
     } catch {
-      if (tries > 100) throw new Error("The server did not start");
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      // not listening yet
     }
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
 });
 
 after(() => {
-  server.kill();
-  rmSync(dir, { recursive: true, force: true });
+  server?.kill();
+  if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 test("serves the app's own files from data/", async () => {

@@ -260,7 +260,6 @@ async function handleSettings(
     if (req.method !== "PUT") return send(res, 405, "Not allowed");
     if (req.headers.origin !== `http://${host}`)
       return send(res, 403, "Not allowed");
-    const settings = readSettings(DATA_DIR);
     const body = await readBody(req);
     if (body === null) return send(res, 400, "The request is too large");
     let update: unknown;
@@ -269,7 +268,8 @@ async function handleSettings(
     } catch {
       return send(res, 400, "The body must be JSON");
     }
-    const updated = applyUpdate(settings, update);
+    // No await from here on, so two PUTs at once can't overwrite each other
+    const updated = applyUpdate(readSettings(DATA_DIR), update);
     writeSettings(DATA_DIR, updated);
     sendJson(res, settingsView(updated));
   } catch (error) {
