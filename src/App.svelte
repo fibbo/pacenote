@@ -64,6 +64,7 @@
     const canonical = canonicalHash(location.hash);
     if (canonical) history.replaceState(null, "", canonical);
     const to = parseRoute(location.hash);
+    if (to.kind !== "settings") app.settingsReturn = location.hash || "#/";
     if (to.kind === "settings") {
       app.tab = "settings";
       lastRoute = to.kind;
@@ -154,9 +155,11 @@
   <main class="view" hidden={app.tab === "settings"}>
     <div class="empty">
       <div hidden={!settingsKnown}>
-        {#if noSource}
+        {#if noSource || settings.error}
           <h2>Set up Pacenote</h2>
-          <p>Tell Pacenote where your activities come from.</p>
+          <p>
+            {settings.error ?? "Tell Pacenote where your activities come from."}
+          </p>
           <a class="icon-btn" href="#/settings">Open settings</a>
         {:else}
           <h2>No activities yet</h2>

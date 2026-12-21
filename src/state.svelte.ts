@@ -40,6 +40,8 @@ class AppState {
   listOpen = $state(false);
   /** Where closing an activity goes */
   returnTo = $state<"#/" | "#/list">("#/");
+  /** Where leaving the settings goes */
+  settingsReturn = "#/";
   /** The entry before the activity in history is `returnTo` */
   closeByBack = false;
   /** "all" or a year */

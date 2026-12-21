@@ -27,7 +27,7 @@
 <main class="view st">
   <div class="st-inner">
     <h1>Settings</h1>
-    {#if settings.error}
+    {#if settings.error && !garmin}
       <p class="error">{settings.error}</p>
     {/if}
     {#if garmin}
@@ -55,8 +55,12 @@
             </div>
             <div class="buttons">
               <input
-                type="password"
+                type="text"
                 autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                data-1p-ignore
+                data-lpignore="true"
                 aria-label="Garmin Connect key"
                 placeholder={garmin.apiKey.set || garmin.fromEnv
                   ? "Paste a new key"
@@ -140,6 +144,9 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 0 10px;
+  }
+  input[aria-label="Garmin Connect key"] {
+    -webkit-text-security: disc;
   }
   input:focus-visible {
     outline: 2px solid var(--accent);

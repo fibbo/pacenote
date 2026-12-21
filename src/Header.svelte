@@ -10,7 +10,6 @@
 
   let menuOpen = $state(false);
   let themeButton = $state<HTMLButtonElement>()!;
-  let hashBeforeSettings = "#/";
 
   /** The settings are loaded and no source is set up */
   const noSource = $derived(settings.view?.sources.length === 0);
@@ -28,8 +27,7 @@
   }
 
   function toggleSettings() {
-    if (app.tab !== "settings") hashBeforeSettings = location.hash || "#/";
-    location.hash = app.tab === "settings" ? hashBeforeSettings : "#/settings";
+    location.hash = app.tab === "settings" ? app.settingsReturn : "#/settings";
   }
 </script>
 
@@ -114,8 +112,6 @@
       >
       <span>Sync</span>
     </button>
-  {/if}
-  {#if sync.available}
     <button
       class="icon-btn"
       id="settings"
