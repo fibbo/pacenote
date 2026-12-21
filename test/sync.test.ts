@@ -10,6 +10,7 @@ import {
   readIndex,
   writeIndex,
 } from "../server/data-dir.ts";
+import { scanFit } from "../server/fit-scan.ts";
 import { type ApiActivity, HttpError } from "../server/garmin-api.ts";
 import { addFitActivities } from "../server/merge.ts";
 import { type SyncApi, syncWith } from "../server/sync.ts";
@@ -95,7 +96,7 @@ function storeFileRun() {
     sport: "running",
     session: { totalDistance: 7900 },
   });
-  addFitActivities(dir, activities, data, "file", null);
+  addFitActivities(dir, activities, data, scanFit(data)!, "file", null);
   assert.equal(activities[0].dist, 7900);
   writeIndex(dir, activities);
   return { activity: activities[0], data };

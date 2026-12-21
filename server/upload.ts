@@ -1,26 +1,76 @@
 // Adds the activities of uploaded .fit and .zip files, in a run like a sync.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
-import { unzipSync } from "fflate";
+import { Unzip, UnzipInflate } from "fflate";
 import type { SyncEvent } from "../src/data-format.ts";
 import { type Day, todayLocal } from "../src/days.ts";
 import { readIndex, UserError, writeIndex } from "./data-dir.ts";
-import { scanFit } from "./fit-scan.ts";
+import { type FitProblem, readFit } from "./fit-scan.ts";
 import { addFitActivities } from "./merge.ts";
-import { fillMissingBestTimes, planStep } from "./run-steps.ts";
+import { count, fillMissingBestTimes, planStep } from "./run-steps.ts";
 
 /** The upload folder: files named 1, 2, ... with their extension, and names.json, an array of the original names in the same order. */
 export const UPLOAD_NAMES = "names.json";
 
 const MAX_LISTED = 5;
+const ZIP_CHUNK = 1024 * 1024;
+
+const REASONS: Record<FitProblem, string> = {
+  unreadable: "not a .fit file that can be read",
+  "not an activity": "not an activity file",
+  empty: "has no activity in it",
+};
 
 const isFit = (name: string) => name.toLowerCase().endsWith(".fit");
 
 const isMacJunk = (path: string) =>
   path.startsWith("__MACOSX/") || basename(path).startsWith("._");
 
-const plural = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
+/** Starts with the signature of a file entry or of an empty zip */
+const isZip = (data: Uint8Array) =>
+  data[0] === 0x50 &&
+  data[1] === 0x4b &&
+  ((data[2] === 3 && data[3] === 4) || (data[2] === 5 && data[3] === 6));
+
+/**
+ * Calls `onFit` with each .fit entry of the zip, inflated one at a time, or with null when it can't be inflated.
+ * Returns the number of .zip entries. Throws when the zip can't be read.
+ */
+function readZip(
+  zip: Uint8Array,
+  onFit: (path: string, data: Uint8Array | null) => void,
+) {
+  if (!isZip(zip)) throw new Error("Not a zip file");
+  const ready: [string, Uint8Array | null][] = [];
+  let zips = 0;
+  const unzip = new Unzip((file) => {
+    if (isMacJunk(file.name)) return;
+    if (file.name.toLowerCase().endsWith(".zip")) zips++;
+    if (!isFit(file.name)) return;
+    if (file.compression !== 0 && file.compression !== 8) {
+      ready.push([file.name, null]);
+      return;
+    }
+    const chunks: Uint8Array[] = [];
+    let failed = false;
+    let done = false;
+    file.ondata = (error, chunk, final) => {
+      if (done) return;
+      if (error) failed = true;
+      else chunks.push(chunk);
+      if (!final) return;
+      done = true;
+      ready.push([file.name, failed ? null : Buffer.concat(chunks)]);
+    };
+    file.start();
+  });
+  unzip.register(UnzipInflate);
+  for (let at = 0; at < zip.length; at += ZIP_CHUNK) {
+    unzip.push(zip.subarray(at, at + ZIP_CHUNK), at + ZIP_CHUNK >= zip.length);
+    for (const [path, data] of ready.splice(0)) onFit(path, data);
+  }
+  return zips;
+}
 
 function readNames(dir: string): string[] {
   try {
@@ -43,25 +93,21 @@ export async function uploadRun(
     return;
   }
   const activities = readIndex(out);
+  const before = JSON.stringify(activities);
   let added = 0;
   let known = 0;
-  let changed = false;
   const failed: string[] = [];
 
+  const fail = (name: string, problem: FitProblem) => {
+    failed.push(`${name} (${REASONS[problem]})`);
+  };
   const addFile = (name: string, data: Uint8Array) => {
-    const scan = scanFit(data);
-    if (!scan) {
-      failed.push(`${name} (not a .fit file that can be read)`);
-      return;
-    }
-    if (!scan.sessions.length) {
-      failed.push(`${name} (has no activity in it)`);
-      return;
-    }
-    const result = addFitActivities(out, activities, data, "file", null);
+    const scan = readFit(data);
+    if (typeof scan === "string") return fail(name, scan);
+    if (!scan.sessions.length) return fail(name, "empty");
+    const result = addFitActivities(out, activities, data, scan, "file", null);
     added += result.added.length;
     known += result.known.length;
-    changed ||= result.added.length > 0;
   };
 
   const stored = readdirSync(dir)
@@ -85,23 +131,30 @@ export async function uploadRun(
       addFile(name, data);
       continue;
     }
-    let entries: Record<string, Uint8Array>;
+    let fits = 0;
+    let zips: number;
     try {
-      entries = unzipSync(data, {
-        filter: (entry) => isFit(entry.name) && !isMacJunk(entry.name),
+      zips = readZip(data, (path, entry) => {
+        fits++;
+        if (entry) addFile(`${name}/${path}`, entry);
+        else fail(`${name}/${path}`, "unreadable");
       });
     } catch {
       failed.push(`${name} (not a zip file that can be opened)`);
       continue;
     }
-    const paths = Object.keys(entries);
-    if (!paths.length) failed.push(`${name} (has no .fit files in it)`);
-    for (const path of paths) addFile(`${name}/${path}`, entries[path]);
+    if (!fits)
+      failed.push(
+        `${name} (${zips ? "a Garmin export: use npm run import for it" : "has no .fit files in it"})`,
+      );
   }
 
-  if (changed) writeIndex(out, activities);
-  report({ type: "saved" });
   fillMissingBestTimes(out, activities, report);
+  const changed = JSON.stringify(activities) !== before;
+  if (changed) {
+    writeIndex(out, activities);
+    report({ type: "saved" });
+  }
   const plan = await planStep(out, report, {
     today: options.today ?? todayLocal(),
     bin: options.bin,
@@ -109,7 +162,7 @@ export async function uploadRun(
 
   const parts = [
     added
-      ? plural(added, "new activity", "new activities")
+      ? count(added, "new activity", "new activities")
       : "No new activities",
   ];
   if (known) parts.push(`${known} already here`);

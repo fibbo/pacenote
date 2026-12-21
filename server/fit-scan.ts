@@ -56,18 +56,29 @@ function localOffsetOf(activity: ActivityMesg | undefined) {
   return (local + FIT_EPOCH_S) * 1000 - utc;
 }
 
+/** Why a .fit file gives no scan */
+export type FitProblem = "unreadable" | "not an activity" | "empty";
+
 /** null when the file is not an activity or can't be read. */
 export function scanFit(data: Uint8Array): FitScan | null {
+  const scan = readFit(data);
+  return typeof scan === "string" ? null : scan;
+}
+
+/** The scan of an activity file, else why there is none. */
+export function readFit(data: Uint8Array): FitScan | FitProblem {
   let messages;
   try {
     ({ messages } = new Decoder(Stream.fromByteArray(data)).read({
       includeUnknownData: true,
     }));
   } catch {
-    return null;
+    return "unreadable";
   }
   // A truncated file still gives the messages read before the damage.
-  if (messages.fileIdMesgs?.[0]?.type !== "activity") return null;
+  const fileId = messages.fileIdMesgs?.[0];
+  if (!fileId) return "unreadable";
+  if (fileId.type !== "activity") return "not an activity";
 
   let first: number | null = null,
     last: number | null = null,
@@ -105,7 +116,7 @@ export function scanFit(data: Uint8Array): FitScan | null {
     });
   }
   if (first == null || last == null) {
-    if (!sessions.length) return null;
+    if (!sessions.length) return "empty";
     first = last = sessions[0][0];
   }
 

@@ -42,6 +42,14 @@ const run = (seconds: number) =>
     sport: "running",
   });
 
+/** addFitActivities with the file's scan */
+const add = (
+  activities: Summary[],
+  data: Uint8Array,
+  source: "polar" | "file" = "file",
+  sourceId: string | null = null,
+) => addFitActivities(dir, activities, data, scanFit(data)!, source, sourceId);
+
 test("findStored finds an activity by its id from the source", () => {
   const stored = garmin();
   assert.equal(
@@ -74,13 +82,7 @@ test("freeId takes the next number when the start is taken", () => {
 
 test("a new file becomes an activity with its start as id", () => {
   const activities: Summary[] = [];
-  const { added, known } = addFitActivities(
-    dir,
-    activities,
-    run(600),
-    "file",
-    null,
-  );
+  const { added, known } = add(activities, run(600));
   assert.equal(added.length, 1);
   assert.equal(known.length, 0);
   assert.deepEqual(activities, added);
@@ -93,14 +95,8 @@ test("a new file becomes an activity with its start as id", () => {
 
 test("the same file again is known and adds nothing", () => {
   const activities: Summary[] = [];
-  addFitActivities(dir, activities, run(600), "file", null);
-  const { added, known } = addFitActivities(
-    dir,
-    activities,
-    run(600),
-    "file",
-    null,
-  );
+  add(activities, run(600));
+  const { added, known } = add(activities, run(600));
   assert.equal(added.length, 0);
   assert.deepEqual(known, activities);
   assert.equal(activities.length, 1);
@@ -112,7 +108,7 @@ test("a Polar copy of a recorded Garmin activity only adds its id", () => {
   assert.ok(saveFit(dir, stored, data, scanFit(data)));
   const before = { ...stored, sourceIds: { ...stored.sourceIds } };
   const mtime = statSync(fitPath(dir, 1)).mtimeMs;
-  const { added, known } = addFitActivities(dir, [stored], data, "polar", "p1");
+  const { added, known } = add([stored], data, "polar", "p1");
   assert.equal(added.length, 0);
   assert.deepEqual(known, [stored]);
   assert.deepEqual(stored, {
@@ -124,7 +120,7 @@ test("a Polar copy of a recorded Garmin activity only adds its id", () => {
 
 test("a Polar copy of an activity without a recording stores it under the stored id", () => {
   const stored = garmin();
-  addFitActivities(dir, [stored], run(3600), "polar", "p1");
+  add([stored], run(3600), "polar", "p1");
   assert.equal(stored.track, true);
   assert.ok(existsSync(fitPath(dir, 1)));
   assert.ok(!existsSync(fitPath(dir, start)));
@@ -144,21 +140,12 @@ test("each session of a multisport Polar file gets its own id", () => {
     ],
   });
   const activities: Summary[] = [];
-  const first = addFitActivities(dir, activities, data, "polar", "p");
+  const first = add(activities, data, "polar", "p");
   assert.deepEqual(
     first.added.map((a) => a.sourceIds.polar),
     ["p:0", "p:1"],
   );
-  const again = addFitActivities(dir, activities, data, "polar", "p");
+  const again = add(activities, data, "polar", "p");
   assert.equal(again.added.length, 0);
   assert.deepEqual(again.known, first.added);
-});
-
-test("a file that can't be read adds nothing", () => {
-  const activities = [garmin()];
-  assert.deepEqual(
-    addFitActivities(dir, activities, new Uint8Array([1, 2, 3]), "file", null),
-    { added: [], known: [] },
-  );
-  assert.equal(activities.length, 1);
 });

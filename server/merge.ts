@@ -5,7 +5,7 @@ import {
   type Summary,
 } from "../src/data-format.ts";
 import { saveFit } from "./data-dir.ts";
-import { scanFit } from "./fit-scan.ts";
+import type { FitScan } from "./fit-scan.ts";
 import { summariesFromFit } from "./fit-summary.ts";
 
 /** Two copies are the same activity when start and duration differ by less than this in total */
@@ -52,20 +52,19 @@ export function freeId(activities: Summary[], start: number) {
 }
 
 /**
- * Adds the activities of a .fit file to `activities` and stores their recordings.
+ * Adds the activities of a .fit file, with `scan` from scanFit, to `activities` and stores their recordings.
  * One that is already stored only gets its id from `source`, and the recording if it has none.
  */
 export function addFitActivities(
   out: string,
   activities: Summary[],
   data: Uint8Array,
+  scan: FitScan,
   source: "polar" | "file",
   sourceId: string | null,
 ): { added: Summary[]; known: Summary[] } {
   const added: Summary[] = [];
   const known: Summary[] = [];
-  const scan = scanFit(data);
-  if (!scan) return { added, known };
   for (const fresh of summariesFromFit(scan, source, sourceId)) {
     const freshId = fresh.sourceIds.polar ?? null;
     const stored = findStored(

@@ -163,9 +163,65 @@ test("finds a Garmin activity that is already stored", async () => {
     } as Summary,
   ]);
   upload([["a.fit", run(0)]]);
-  const { text } = await go();
+  const { text, changed } = await go();
   assert.equal(text, "No new activities. 1 already here");
-  assert.equal(readIndex(out).length, 1);
+  assert.ok(changed);
+  const index = readIndex(out);
+  assert.equal(index.length, 1);
+  assert.equal(index[0].track, true);
+  assert.ok(existsSync(fitPath(out, 1)));
+});
+
+test("fills missing best times once", async () => {
+  upload([["a.fit", run(0)]]);
+  await go();
+  const index = readIndex(out);
+  delete index[0].best;
+  writeIndex(out, index);
+  const computing = (events: SyncEvent[]) =>
+    events.some(
+      (e) => e.type === "status" && e.text.startsWith("Computing best times"),
+    );
+  const first = await go();
+  assert.ok(computing(first.events));
+  assert.ok(first.changed);
+  assert.ok(readIndex(out)[0].best);
+  const second = await go();
+  assert.ok(!computing(second.events));
+  assert.ok(!second.changed);
+});
+
+test("says when a .fit file is not an activity", async () => {
+  upload([
+    ["course.fit", fitFile({ start, samples: [[0, 0]], type: "course" })],
+  ]);
+  const { text } = await go();
+  assert.match(text, /course\.fit \(not an activity file\)/);
+});
+
+test("reads the other .fit files of a zip when one is damaged", async () => {
+  const zip = zipSync(
+    { "a/bad.fit": run(1), "b/good.fit": run(0) },
+    { level: 6 },
+  );
+  // Breaks the deflate stream of the first entry, just after its name
+  const at = 30 + "a/bad.fit".length;
+  zip.fill(0xff, at, at + 40);
+  upload([["all.zip", zip]]);
+  const { text } = await go();
+  assert.match(
+    text,
+    /^1 new activity\. Could not read: all\.zip\/a\/bad\.fit \(not a \.fit file that can be read\)$/,
+  );
+});
+
+test("points a full Garmin export to npm run import", async () => {
+  upload([["export.zip", zipSync({ "DI_CONNECT/part1.zip": zipSync({}) })]]);
+  const { text } = await go();
+  assert.match(
+    text,
+    /export\.zip \(a Garmin export: use npm run import for it\)/,
+  );
 });
 
 test("lists at most 5 unreadable files", async () => {

@@ -26,11 +26,13 @@ export function fitFile(o: {
   localOffsetS?: number;
   /** Merged into each session message */
   session?: Partial<SessionMesg>;
+  /** The file type, "activity" when missing */
+  type?: FileIdMesg["type"];
 }): Uint8Array {
   const at = (s: number) => new Date(o.start + s * 1000);
   const encoder = new Encoder();
   const fileId: FileIdMesg = {
-    type: "activity",
+    type: o.type ?? "activity",
     manufacturer: "development",
     product: 0,
     timeCreated: at(0),
