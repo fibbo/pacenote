@@ -5,7 +5,12 @@
   import { app } from "../state.svelte";
   import { load, save } from "../storage";
   import { coach } from "./coach-data.svelte";
-  import { healthSeries, healthTiles, type Range } from "./health";
+  import {
+    chartsWithData,
+    healthSeries,
+    healthTiles,
+    type Range,
+  } from "./health";
   import HealthChart from "./HealthChart.svelte";
 
   let { today }: { today: Day } = $props();
@@ -24,90 +29,96 @@
     healthSeries(coach.health, app.activities, today, range),
   );
 
+  const shown = $derived(chartsWithData(series, app.activities));
+
   function hours(h: number) {
     const minutes = Math.round(h * 60);
     return `${Math.floor(minutes / 60)}:${pad2(minutes % 60)} h`;
   }
 </script>
 
-<div class="card">
-  <div class="card-h">
-    <h2>Health</h2>
-    <div class="seg" role="group" aria-label="Chart range">
-      {#each RANGES as [key, label] (key)}<button
-          aria-pressed={key === range}
-          onclick={() => (range = key)}>{label}</button
-        >{/each}
+{#if tiles.length > 0 || Object.values(shown).some(Boolean)}
+  <div class="card">
+    <div class="card-h">
+      <h2>Health</h2>
+      <div class="seg" role="group" aria-label="Chart range">
+        {#each RANGES as [key, label] (key)}<button
+            aria-pressed={key === range}
+            onclick={() => (range = key)}>{label}</button
+          >{/each}
+      </div>
+    </div>
+    {#if tiles.length > 0}
+      <div class="tiles">
+        {#each tiles as tile (tile.key)}
+          <div class="tile">
+            <div class="l">{tile.label}</div>
+            <div class="v num">
+              {tile.value}{#if tile.unit}<small>{tile.unit}</small>{/if}
+            </div>
+            {#if tile.note}<div class="c {tile.trend}">{tile.note}</div>{/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+    <div class="card-b charts">
+      {#if shown.rhr}
+        <HealthChart
+          name="Resting HR"
+          dates={series.dates}
+          values={series.rhr}
+          colorVar="--hr"
+          format={(v) => `${Math.round(v)} bpm`}
+        />
+      {/if}
+      {#if shown.hrv}
+        <HealthChart
+          name="HRV"
+          dates={series.dates}
+          values={series.hrv}
+          band={{ low: series.hrvLow, high: series.hrvHigh }}
+          colorVar="--cadence"
+          format={(v) => `${Math.round(v)} ms`}
+        />
+      {/if}
+      {#if shown.sleep}
+        <HealthChart
+          name="Sleep"
+          dates={series.dates}
+          values={series.sleepHours}
+          colorVar="--pace"
+          format={hours}
+        />
+      {/if}
+      {#if shown.load}
+        <HealthChart
+          name="Training load"
+          dates={series.dates}
+          values={series.load}
+          colorVar="--power"
+          format={(v) => String(Math.round(v))}
+          bars
+        />
+      {/if}
     </div>
   </div>
-  {#if !coach.health.length}
-    <p class="empty-note">
-      No health data yet. Click Sync to download it from Garmin Connect.
-    </p>
-  {/if}
-  <div class="tiles">
-    {#each tiles as tile (tile.key)}
-      <div class="tile">
-        <div class="l">{tile.label}</div>
-        <div class="v num">
-          {tile.value}{#if tile.unit}<small>{tile.unit}</small>{/if}
-        </div>
-        {#if tile.note}<div class="c {tile.trend}">{tile.note}</div>{/if}
-      </div>
-    {/each}
-  </div>
-  <div class="card-b charts">
-    <HealthChart
-      name="Resting HR"
-      dates={series.dates}
-      values={series.rhr}
-      colorVar="--hr"
-      format={(v) => `${Math.round(v)} bpm`}
-    />
-    <HealthChart
-      name="HRV"
-      dates={series.dates}
-      values={series.hrv}
-      band={{ low: series.hrvLow, high: series.hrvHigh }}
-      colorVar="--cadence"
-      format={(v) => `${Math.round(v)} ms`}
-    />
-    <HealthChart
-      name="Sleep"
-      dates={series.dates}
-      values={series.sleepHours}
-      colorVar="--pace"
-      format={hours}
-    />
-    <HealthChart
-      name="Training load"
-      dates={series.dates}
-      values={series.load}
-      colorVar="--power"
-      format={(v) => String(Math.round(v))}
-      bars
-    />
-  </div>
-</div>
+{/if}
 
 <style>
   .seg {
     margin-left: auto;
   }
-  .empty-note {
-    margin: 8px 16px 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
   .tiles {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    margin-top: 8px;
+    background: var(--border);
   }
   .tile {
-    border-right: 1px solid var(--border);
-    border-bottom: 0;
-  }
-  .tile:nth-child(6n) {
-    border-right: 0;
+    flex: 1 1 140px;
+    background: var(--surface);
+    border: 0;
   }
   .c {
     font-size: 12px;
@@ -121,48 +132,9 @@
   }
   .charts {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 12px;
     border-top: 1px solid var(--border);
     padding-top: 16px;
-  }
-  @media (max-width: 1100px) {
-    .tiles {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .tile {
-      border-bottom: 1px solid var(--border);
-    }
-    .tile:nth-child(3n) {
-      border-right: 0;
-    }
-    .tile:nth-child(n + 4) {
-      border-bottom: 0;
-    }
-  }
-  @media (max-width: 1000px) {
-    .charts {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 600px) {
-    .charts {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .tiles {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .tile:nth-child(3n) {
-      border-right: 1px solid var(--border);
-    }
-    .tile:nth-child(2n) {
-      border-right: 0;
-    }
-    .tile:nth-child(n + 4) {
-      border-bottom: 1px solid var(--border);
-    }
-    .tile:nth-child(n + 5) {
-      border-bottom: 0;
-    }
   }
 </style>

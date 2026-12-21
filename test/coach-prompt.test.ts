@@ -71,6 +71,22 @@ test("health is limited to the last 4 weeks", () => {
   assert.doesNotMatch(p, /"date":"2026-11-01"/);
 });
 
+test("health sections are left out when there is no health data", () => {
+  const promptWith = (health: HealthDay[]) =>
+    buildPrompt({
+      today: "2026-12-08",
+      time: "08:15",
+      coach: null,
+      plan: null,
+      activities: [],
+      health,
+    });
+  assert.doesNotMatch(promptWith([]), /## Health/);
+  const withHealth = promptWith([hd("2026-12-01")]);
+  assert.match(withHealth, /## Health of the last 4 weeks/);
+  assert.match(withHealth, /## Health averages of the last 8 weeks/);
+});
+
 test("activity rows have pace and zone minutes", () => {
   const p = buildPrompt({
     today: "2026-12-08",
@@ -87,6 +103,10 @@ test("activity rows have pace and zone minutes", () => {
 test("the system prompt has no em dash and names no goals", () => {
   assert.ok(!COACH_SYSTEM_PROMPT.includes(String.fromCharCode(0x2014)));
   assert.doesNotMatch(COACH_SYSTEM_PROMPT, /sub-20|ultra/i);
+});
+
+test("the system prompt says health data may be missing", () => {
+  assert.match(COACH_SYSTEM_PROMPT, /Health data may be missing/);
 });
 
 test("the system prompt states the window and format rules", () => {

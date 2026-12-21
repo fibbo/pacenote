@@ -25,12 +25,14 @@ export interface HealthSeries {
   load: number[];
 }
 
-const MISSING = "–";
 const RANGE_DAYS: Record<Range, number> = { "8w": 56, "3m": 91, "1y": 365 };
 
 /** `day` and the `count - 1` days before it, newest first */
 const lastDays = (day: Day, count: number): Day[] =>
   Array.from({ length: count }, (_, offset) => addDays(day, -offset));
+
+const hasLoad = (activities: Activity[]) =>
+  activities.some((activity) => activity.trainingLoad != null);
 
 function loadByDay(activities: Activity[]): Map<Day, number> {
   const byDay = new Map<Day, number>();
@@ -102,10 +104,6 @@ function tile(
   return { key, label, value, unit, note, trend };
 }
 
-function missing(key: string, label: string, unit: string): Tile {
-  return tile(key, label, MISSING, unit);
-}
-
 function arrow(diff: number): string {
   return diff < 0 ? "↓" : "↑";
 }
@@ -134,9 +132,9 @@ function vsAverage(
   unit: string,
   higherIsGood: boolean,
   today: Day,
-): Tile {
+): Tile | null {
   const latest = latestDay(byDate, field, today, 3)?.[field];
-  if (latest == null) return missing(field, label, unit);
+  if (latest == null) return null;
   const avg = meanOver(byDate, field, today, 28);
   const value = String(Math.round(latest));
   if (avg == null) return tile(field, label, value, unit);
@@ -149,9 +147,9 @@ function vsAverage(
   return tile(field, label, value, unit, note, trend);
 }
 
-function hrvTile(byDate: Map<Day, HealthDay>, today: Day): Tile {
+function hrvTile(byDate: Map<Day, HealthDay>, today: Day): Tile | null {
   const day = latestDay(byDate, "hrv", today, 3);
-  if (!day || day.hrv == null) return missing("hrv", "HRV (last night)", "ms");
+  if (!day || day.hrv == null) return null;
   let note = "";
   let trend: Trend = "flat";
   if (day.hrvStatus != null) {
@@ -171,10 +169,10 @@ function hrvTile(byDate: Map<Day, HealthDay>, today: Day): Tile {
   );
 }
 
-function sleepTile(byDate: Map<Day, HealthDay>, today: Day): Tile {
+function sleepTile(byDate: Map<Day, HealthDay>, today: Day): Tile | null {
   const label = "Sleep (7 day avg)";
   const recent = meanOver(byDate, "sleep", today, 7);
-  if (recent == null) return missing("sleep", label, "");
+  if (recent == null) return null;
   const total = Math.round(recent / 60);
   const value = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
   const avg = meanOver(byDate, "sleep", today, 28);
@@ -189,7 +187,7 @@ function sleepTile(byDate: Map<Day, HealthDay>, today: Day): Tile {
   return tile("sleep", label, value, "", note, trend);
 }
 
-function vo2Tile(byDate: Map<Day, HealthDay>, today: Day): Tile {
+function vo2Tile(byDate: Map<Day, HealthDay>, today: Day): Tile | null {
   const label = "VO2max (run)";
   let latest: number | null = null;
   let older: number | null = null;
@@ -200,14 +198,15 @@ function vo2Tile(byDate: Map<Day, HealthDay>, today: Day): Tile {
     if (date <= today) latest = vo2;
     if (date <= cutoff) older = vo2;
   }
-  if (latest == null) return missing("vo2Run", label, "");
+  if (latest == null) return null;
   const value = String(Math.round(latest));
   if (older == null) return tile("vo2Run", label, value, "");
   const { note, trend } = compare(latest - older, "vs 4 wk ago", "", true);
   return tile("vo2Run", label, value, "", note, trend);
 }
 
-function loadTile(activities: Activity[], today: Day): Tile {
+function loadTile(activities: Activity[], today: Day): Tile | null {
+  if (!hasLoad(activities)) return null;
   const { acute, chronicWeekly } = trainingLoad(activities, today);
   const value = String(Math.round(acute));
   const unit = `/ ${Math.round(chronicWeekly)}`;
@@ -249,7 +248,22 @@ export function healthTiles(
     vsAverage(byDate, "bbWake", "Body Battery at wake", "", true, today),
     vo2Tile(byDate, today),
     loadTile(activities, today),
-  ];
+  ].filter((tile) => tile != null);
+}
+
+const hasValue = (values: (number | null)[]) =>
+  values.some((value) => value != null);
+
+export function chartsWithData(
+  series: HealthSeries,
+  activities: Activity[],
+): { rhr: boolean; hrv: boolean; sleep: boolean; load: boolean } {
+  return {
+    rhr: hasValue(series.rhr),
+    hrv: hasValue(series.hrv),
+    sleep: hasValue(series.sleepHours),
+    load: hasLoad(activities),
+  };
 }
 
 export function healthSeries(

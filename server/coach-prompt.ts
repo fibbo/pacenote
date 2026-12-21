@@ -38,7 +38,7 @@ Format rules:
 - Intensity: ${INTENSITY_FORMAT}
 - Short is the line in the calendar cell, the time and the zone, for example "40 min Z2". Keep it under 20 characters.
 
-Units in the data: activity zones are 7 values in minutes (below zone 1, zones 1 to 5, above zone 5). Health sleep is in seconds and hrv is in ms.
+Units in the data: activity zones are 7 values in minutes (below zone 1, zones 1 to 5, above zone 5). Health sleep is in seconds and hrv is in ms. Health data may be missing. Then judge tiredness from the activities and the notes alone.
 
 Future days:
 - Give every session a stable id. Keep the id of every future session you keep or move between future days.
@@ -125,6 +125,9 @@ function average(values: (number | null)[]): number | null {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
 
+const hasValue = ({ date, ...values }: HealthDay) =>
+  Object.values(values).some((value) => value != null);
+
 function healthAverages(health: HealthDay[]) {
   const avg = (f: (h: HealthDay) => number | null, digits = 1) => {
     const x = average(health.map(f));
@@ -147,7 +150,9 @@ export function buildPrompt(input: Input): string {
     .filter((a) => dayOfLocal(a.local) >= eightWeeksAgo)
     .sort((a, b) => a.local - b.local)
     .map(activityRow);
-  const health8 = input.health.filter((h) => h.date >= eightWeeksAgo);
+  const health8 = input.health.filter(
+    (h) => h.date >= eightWeeksAgo && hasValue(h),
+  );
   const health4 = health8.filter((h) => h.date >= fourWeeksAgo);
   const none = "None yet";
   const sections: [string, string][] = [
@@ -178,11 +183,14 @@ export function buildPrompt(input: Input): string {
       "Weekly running in the last 12 months",
       JSON.stringify(weeklyRunning(input.activities, today)),
     ],
-    ["Health of the last 4 weeks", JSON.stringify(health4)],
-    [
-      "Health averages of the last 8 weeks",
-      JSON.stringify(healthAverages(health8)),
-    ],
   ];
+  if (health8.length > 0)
+    sections.push(
+      ["Health of the last 4 weeks", JSON.stringify(health4)],
+      [
+        "Health averages of the last 8 weeks",
+        JSON.stringify(healthAverages(health8)),
+      ],
+    );
   return sections.map(([h, body]) => `## ${h}\n${body}`).join("\n\n") + "\n";
 }

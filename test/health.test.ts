@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  chartsWithData,
   healthSeries,
   healthTiles,
   trainingLoad,
@@ -127,11 +128,40 @@ test("tiles from typical data", () => {
   );
 });
 
-test("missing values", () => {
-  const tiles = healthTiles([], [], "2026-12-08");
-  assert.equal(tiles.length, 6);
-  for (const t of tiles.filter((t) => t.key !== "load"))
-    assert.equal(t.value, "–");
+test("tiles without a value are left out", () => {
+  assert.deepEqual(healthTiles([], [], TODAY), []);
+  const onlyLoad = healthTiles([], [load(TODAY, 80)], TODAY);
+  assert.deepEqual(
+    onlyLoad.map((t) => t.key),
+    ["load"],
+  );
+  const days = [hd(TODAY, { rhr: 46 })];
+  assert.deepEqual(
+    healthTiles(days, [], TODAY).map((t) => t.key),
+    ["rhr"],
+  );
+  assert.deepEqual(
+    healthTiles(days, [load(TODAY, 80)], TODAY).map((t) => t.key),
+    ["rhr", "load"],
+  );
+});
+
+test("chartsWithData", () => {
+  const series = (days: HealthDay[], acts: Activity[]) =>
+    chartsWithData(healthSeries(days, acts, TODAY, "8w"), acts);
+  assert.deepEqual(series([], []), {
+    rhr: false,
+    hrv: false,
+    sleep: false,
+    load: false,
+  });
+  assert.deepEqual(series([hd(TODAY, { rhr: 46 })], []), {
+    rhr: true,
+    hrv: false,
+    sleep: false,
+    load: false,
+  });
+  assert.equal(series([], [load(TODAY, 80)]).load, true);
 });
 
 test("healthSeries keeps gaps as null and covers the range", () => {
@@ -157,7 +187,7 @@ test("latest looks back from an empty today", () => {
 
 test("a value older than 3 days is not latest", () => {
   const days = [hd("2026-12-05", { rhr: 46 }), hd(TODAY)];
-  assert.equal(tileOf(healthTiles(days, [], TODAY), "rhr").value, "–");
+  assert.deepEqual(healthTiles(days, [], TODAY), []);
 });
 
 test("steady is decided on the raw difference", () => {
