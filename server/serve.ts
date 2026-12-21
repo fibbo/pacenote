@@ -587,8 +587,12 @@ function stopRun() {
   run.onEnd?.();
 }
 process.on("exit", stopRun);
-for (const signal of ["SIGINT", "SIGTERM"] as const)
-  process.on(signal, () => process.exit(0));
+for (const [signal, code] of [
+  ["SIGHUP", 129],
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const)
+  process.on(signal, () => process.exit(code));
 server.listen(port, "127.0.0.1", () => {
   console.log(`Pacenote is running on ${url}`);
   console.log("Press Ctrl+C to stop.");

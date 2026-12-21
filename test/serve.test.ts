@@ -81,7 +81,7 @@ async function startServer(
   data: string,
   bin?: string,
   extraEnv: NodeJS.ProcessEnv = {},
-): Promise<{ port: number; process: ChildProcess }> {
+): Promise<{ port: number; process: ChildProcess; bin: string }> {
   const home = mkdtempSync(join(tmpdir(), "pacenote-home-"));
   const path = mkdtempSync(join(tmpdir(), "pacenote-path-"));
   symlinkSync(process.execPath, join(path, "node"));
@@ -120,7 +120,7 @@ async function startServer(
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  return { port: serverPort, process: child };
+  return { port: serverPort, process: child, bin: join(path, "claude") };
 }
 
 before(async () => {
@@ -461,6 +461,41 @@ const isRunning = (folder: string) =>
   spawnSync("ps", ["-axo", "command"], { encoding: "utf8" }).stdout.includes(
     folder,
   );
+
+for (const signal of ["SIGKILL", "SIGHUP"] as const)
+  test(`stops the run when the server gets ${signal}`, async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "pacenote-serve-stop-"));
+    const before = uploadFolders();
+    const slow = await startServer(dataDir, SLOW_CLAUDE);
+    try {
+      const res = await postUpload(
+        slow.port,
+        uploadForm([["run.fit", runFit()]]),
+      );
+      const reader = res.body!.getReader();
+      let seen = "";
+      while (!seen.includes('"plan"'))
+        seen += new TextDecoder().decode((await reader.read()).value);
+      const [runFolder] = [...uploadFolders()].filter((f) => !before.has(f));
+      assert.ok(runFolder);
+      assert.ok(isRunning(slow.bin), "the fake claude is running");
+      const exited = new Promise((resolve) => slow.process.on("exit", resolve));
+      slow.process.kill(signal);
+      await exited;
+      for (
+        let tries = 0;
+        tries < 50 && (isRunning(runFolder) || isRunning(slow.bin));
+        tries++
+      )
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(isRunning(runFolder), false, "the run is stopped");
+      assert.equal(isRunning(slow.bin), false, "claude is stopped");
+      assert.deepEqual(uploadFolders(), before);
+    } finally {
+      slow.process.kill("SIGKILL");
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 
 test("refuses a chunked body over the cap", async () => {
   const smallDir = mkdtempSync(join(tmpdir(), "pacenote-serve-small-"));

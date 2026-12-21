@@ -342,6 +342,17 @@ if (import.meta.main) {
     },
   });
   const send = process.send?.bind(process);
+  const onDisconnect = () => {
+    if (values.upload) rmSync(values.upload, { recursive: true, force: true });
+    try {
+      // The server started this process as the leader of its own group
+      process.kill(-process.pid, "SIGTERM");
+    } catch {
+      // not a group leader
+    }
+    process.exit(1);
+  };
+  if (send) process.on("disconnect", onDisconnect);
   const report = send ? (event: SyncEvent) => send(event) : printEvent;
   try {
     if (values.upload) {
@@ -354,6 +365,7 @@ if (import.meta.main) {
     report({ type: "error", text: error.message });
     process.exitCode = 1;
   } finally {
+    process.off("disconnect", onDisconnect);
     if (values.upload) rmSync(values.upload, { recursive: true, force: true });
   }
 }
