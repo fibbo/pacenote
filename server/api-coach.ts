@@ -21,6 +21,7 @@ const FALLBACK_MODELS = [
   "claude-sonnet-5-5",
 ];
 const MAX_TOKENS = 32000;
+const MAX_DETAIL = 300;
 
 export interface ApiCall {
   provider: ApiProvider;
@@ -57,8 +58,11 @@ async function post(
   name: string,
   timeoutMs: number,
   key: string | null,
+  what: string,
 ): Promise<Json> {
   const hideKey = (text: string) => (key ? text.replaceAll(key, "••••") : text);
+  const mentionsKey = (text: string) =>
+    key !== null && (text.includes(key) || text.includes(key.slice(-4)));
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -66,20 +70,27 @@ async function post(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (res.status === 401 || res.status === 403)
+    if (res.status === 401 || res.status === 403) {
+      await res.body?.cancel();
       throw new CoachError(`${name} refused the key. Check it in Settings.`);
+    }
     if (!res.ok) {
       const message = await res
         .json()
         .then((b) => (b as Json)?.error?.message)
         .catch(() => undefined);
       const detail =
-        typeof message === "string" && message ? message : res.statusText;
-      throw new CoachError(
-        `${name} answered HTTP ${res.status}: ${hideKey(detail)}`,
-      );
+        typeof message === "string" && message && !mentionsKey(message)
+          ? message.slice(0, MAX_DETAIL)
+          : res.statusText;
+      throw new CoachError(`${name} answered HTTP ${res.status}: ${detail}`);
     }
-    return (await res.json()) as Json;
+    const text = await res.text();
+    try {
+      return JSON.parse(text) as Json;
+    } catch {
+      throw new CoachError(`${name} returned no ${what}.`);
+    }
   } catch (e) {
     if (e instanceof CoachError) throw e;
     if (e instanceof Error && e.name === "TimeoutError")
@@ -137,7 +148,15 @@ export async function askApi(call: ApiCall): Promise<unknown> {
   const { provider, key, model, address, systemPrompt, prompt, schema } = call;
   const name = apiName(provider, address);
   const send = (url: string, headers: Record<string, string>, body: object) =>
-    post(`${address}${url}`, headers, body, name, call.timeoutMs, key);
+    post(
+      `${address}${url}`,
+      headers,
+      body,
+      name,
+      call.timeoutMs,
+      key,
+      call.what,
+    );
 
   let answer: unknown;
   try {

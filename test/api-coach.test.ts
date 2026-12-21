@@ -192,13 +192,13 @@ test("a refused key gives a fixed message without the key", async () => {
   );
 });
 
-test("an HTTP error shows the provider's message without the key", async () => {
+test("an HTTP error drops a message that contains the key", async () => {
   reply(400, { error: { message: `Bad request for ${KEY}` } });
   await assert.rejects(
     askApi(call("openai")),
     (e) =>
       e instanceof CoachError &&
-      e.message === "OpenAI answered HTTP 400: Bad request for ••••" &&
+      e.message === "OpenAI answered HTTP 400: Bad Request" &&
       !e.message.includes(KEY),
   );
 });
@@ -281,7 +281,7 @@ test("a server that never answers times out", async () => {
     askApi(call("compatible", { timeoutMs: 300 })),
     (e) =>
       e instanceof CoachError &&
-      /^The coach at 127\.0\.0\.1:\d+ took longer than 0 seconds\.$/.test(
+      /^The coach at 127\.0\.0\.1:\d+ took longer than 1 second\.$/.test(
         e.message,
       ),
   );
@@ -302,4 +302,47 @@ test("the compatible name is built from the address host", async () => {
   await assert.rejects(askApi(call("compatible")), {
     message: `The coach at ${host} refused the key. Check it in Settings.`,
   });
+});
+
+test("a 200 answer that is not JSON gives 'returned no'", async () => {
+  handler = (_req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<html>secret page</html>");
+  };
+  await assert.rejects(
+    askApi(call("openai")),
+    (e) => e instanceof CoachError && e.message === "OpenAI returned no plan.",
+  );
+});
+
+test("error details that mention the key or its end are dropped", async () => {
+  reply(400, { error: { message: `Bad key sk-proj-****${KEY.slice(-4)}` } });
+  await assert.rejects(
+    askApi(call("openai")),
+    (e) =>
+      e instanceof CoachError &&
+      !e.message.includes(KEY.slice(-4)) &&
+      /^OpenAI answered HTTP 400: /.test(e.message),
+  );
+});
+
+test("a long error detail is cut at 300 characters", async () => {
+  reply(400, { error: { message: "x".repeat(1000) } });
+  await assert.rejects(
+    askApi(call("anthropic")),
+    (e) =>
+      e instanceof CoachError &&
+      e.message === `Anthropic answered HTTP 400: ${"x".repeat(300)}`,
+  );
+});
+
+test("a body that never ends times out", async () => {
+  handler = (_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write("{");
+  };
+  await assert.rejects(
+    askApi(call("compatible", { timeoutMs: 300 })),
+    /took longer than/,
+  );
 });
