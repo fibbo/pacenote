@@ -20,6 +20,11 @@ const FALLBACK_MODELS = [
   "claude-opus-5",
   "claude-sonnet-5-5",
 ];
+const EFFORT_MODELS = [
+  ...FALLBACK_MODELS,
+  "claude-haiku-5-5",
+  "claude-sonnet-5",
+];
 const MAX_TOKENS = 32000;
 const MAX_DETAIL = 300;
 
@@ -88,7 +93,9 @@ async function post(
         method: "POST",
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs - (Date.now() - started)),
+        signal: AbortSignal.timeout(
+          Math.max(1, timeoutMs - (Date.now() - started)),
+        ),
       });
       if (!retried && RETRY_STATUSES.includes(res.status)) {
         const wait = retryDelay(res);
@@ -110,15 +117,15 @@ async function post(
             `${name} refused the key. Check it in Settings.`,
           );
         }
-        const detail = await errorDetail(res, mentionsKey);
+        const { text: detail } = await errorDetail(res, mentionsKey);
         throw new CoachError(
           `${name} refused the request: ${detail}. Check the key and its access in Settings.`,
         );
       }
       if (!res.ok) {
-        const detail = await errorDetail(res, mentionsKey);
+        const { text: detail, found } = await errorDetail(res, mentionsKey);
         const hint =
-          res.status === 404 && notFoundHint
+          res.status === 404 && notFoundHint && !found
             ? `${detail.replace(/\.$/, "")}. ${notFoundHint}`
             : detail;
         throw new CoachError(`${name} answered HTTP ${res.status}: ${hint}`);
@@ -142,18 +149,26 @@ async function post(
   }
 }
 
-/** The error message of the answer, or the status text when it is missing or mentions the key. */
+/**
+ * The error message of the answer, or the status text when it is missing or mentions the key.
+ * `found` is true when the answer had a message of its own.
+ */
 async function errorDetail(
   res: Response,
   mentionsKey: (text: string) => boolean,
-): Promise<string> {
+): Promise<{ text: string; found: boolean }> {
   const message = await res
     .json()
     .then((b) => (b as Json)?.error?.message)
     .catch(() => undefined);
-  return typeof message === "string" && message && !mentionsKey(message)
-    ? message.slice(0, MAX_DETAIL)
-    : res.statusText;
+  if (typeof message === "string" && message)
+    return {
+      text: mentionsKey(message)
+        ? res.statusText || `HTTP ${res.status}`
+        : message.slice(0, MAX_DETAIL),
+      found: true,
+    };
+  return { text: res.statusText || `HTTP ${res.status}`, found: false };
 }
 
 class Declined {}
@@ -230,7 +245,7 @@ export async function askApi(call: ApiCall): Promise<unknown> {
             system: systemPrompt,
             messages: [{ role: "user", content: prompt }],
             output_config: {
-              effort: "high",
+              ...(EFFORT_MODELS.includes(model) ? { effort: "high" } : {}),
               format: { type: "json_schema", schema },
             },
             ...(fallbacks ? { fallbacks: "default" } : {}),
