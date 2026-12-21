@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+let dir: string;
+let port: number;
+let server: ChildProcess;
+const settingsFile = () => join(dir, "settings.json");
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.on("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      probe.close(() =>
+        typeof address === "object" && address
+          ? resolve(address.port)
+          : reject(new Error("No free port")),
+      );
+    });
+  });
+}
+
+/** Sends the path as it is, which `fetch` would clean up first. */
+function call(
+  method: string,
+  path: string,
+  headers: Record<string, string> = {},
+  body?: string,
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: "127.0.0.1", port, method, path, headers },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => (text += chunk));
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, body: text }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+const sameOrigin = () => ({ Origin: `http://127.0.0.1:${port}` });
+const GOOD_UPDATE = '{"garmin":{"apiKey":"abcdefgh3fa1"}}';
+const putSettings = (body: string, headers: Record<string, string>) =>
+  call("PUT", "/api/settings", headers, body);
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), "pacenote-serve-"));
+  mkdirSync(join(dir, "fit"));
+  writeFileSync(join(dir, "index.json"), "{}");
+  writeFileSync(join(dir, "fit", "1.fit"), "fit");
+  port = await freePort();
+  const env: NodeJS.ProcessEnv = { ...process.env, PACENOTE_DATA_DIR: dir };
+  delete env.GARMIN_API_KEY;
+  server = spawn("node", ["server/serve.ts", "--port", String(port)], {
+    env,
+    stdio: "ignore",
+  });
+  for (let tries = 0; ; tries++) {
+    try {
+      if ((await call("GET", "/api/sync")).status === 200) break;
+    } catch {
+      if (tries > 100) throw new Error("The server did not start");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+});
+
+after(() => {
+  server.kill();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("serves the app's own files from data/", async () => {
+  assert.equal((await call("GET", "/data/index.json")).status, 200);
+  assert.equal((await call("GET", "/data/fit/1.fit")).status, 200);
+});
+
+test("does not serve any other file from data/", async () => {
+  writeFileSync(settingsFile(), "{}");
+  writeFileSync(join(dir, "notes.txt"), "notes");
+  writeFileSync(join(dir, "fit", "1.fit.tmp"), "fit");
+  for (const path of [
+    "/data/settings.json",
+    "/data/settings.json.tmp",
+    "/data/fit/../settings.json",
+    "/data/%2e%2e/package.json",
+    "/data/fit/1.fit.tmp",
+    "/data/notes.txt",
+  ])
+    assert.equal((await call("GET", path)).status, 404, path);
+});
+
+test("saves a key and never sends it back", async () => {
+  rmSync(settingsFile(), { force: true });
+  const res = await putSettings(GOOD_UPDATE, sameOrigin());
+  assert.equal(res.status, 200);
+  assert.equal(JSON.parse(res.body).garmin.apiKey.last4, "3fa1");
+  assert.ok(!res.body.includes("abcdefgh"));
+  assert.equal(statSync(settingsFile()).mode & 0o777, 0o600);
+});
+
+test("refuses a PUT from another site or without an origin", async () => {
+  writeFileSync(settingsFile(), '{"version":1,"garmin":{"apiKey":null}}');
+  const before = readFileSync(settingsFile(), "utf8");
+  const attempts: Record<string, string>[] = [
+    {},
+    { Origin: "http://evil.example" },
+  ];
+  for (const headers of attempts) {
+    assert.equal((await putSettings(GOOD_UPDATE, headers)).status, 403);
+    assert.equal(readFileSync(settingsFile(), "utf8"), before);
+  }
+});
+
+test("shows the settings, but not to another site", async () => {
+  rmSync(settingsFile(), { force: true });
+  const res = await call("GET", "/api/settings");
+  assert.equal(res.status, 200);
+  assert.equal(JSON.parse(res.body).garmin.apiKey.set, false);
+  const other = await call("GET", "/api/settings", {
+    Origin: "http://evil.example",
+  });
+  assert.equal(other.status, 403);
+});
+
+test("refuses a bad update", async () => {
+  const notJson = await putSettings("{", sameOrigin());
+  assert.equal(notJson.status, 400);
+  assert.equal(notJson.body, "The body must be JSON");
+  const spaces = await putSettings('{"garmin":{"apiKey":"a b"}}', sameOrigin());
+  assert.equal(spaces.status, 400);
+  assert.equal(spaces.body, "The Garmin key can't contain spaces.");
+});
+
+test("reports a settings file that can't be read and leaves it alone", async () => {
+  writeFileSync(settingsFile(), "not json");
+  for (const res of [
+    await call("GET", "/api/settings"),
+    await putSettings(GOOD_UPDATE, sameOrigin()),
+  ]) {
+    assert.equal(res.status, 500);
+    assert.match(res.body, /settings\.json can't be read/);
+  }
+  assert.equal(readFileSync(settingsFile(), "utf8"), "not json");
+});
+
+test("allows only GET and PUT on the settings", async () => {
+  assert.equal((await call("DELETE", "/api/settings")).status, 405);
+});

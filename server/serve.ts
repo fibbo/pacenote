@@ -7,6 +7,7 @@
 // SyncEvents as JSON lines until it ends. POST /api/sync?only=plan runs just the
 // plan update. POST /api/coach saves the notes for the coach. POST /api/workout
 // sends a planned session to the watch through Claude Code, one at a time.
+// GET and PUT /api/settings show and change the keys, which never leave the server.
 import { execFile, fork } from "node:child_process";
 import { createReadStream, type Stats, statSync } from "node:fs";
 import {
@@ -14,7 +15,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import { extname, join, normalize, sep } from "node:path";
+import { extname, join, normalize } from "node:path";
 import { parseArgs } from "node:util";
 import type { SyncEvent } from "../src/data-format.ts";
 import { todayLocal } from "../src/days.ts";
@@ -24,7 +25,14 @@ import {
   garminMcpConfig,
   runClaude,
 } from "./claude.ts";
-import { DATA_DIR, writeCoach } from "./data-dir.ts";
+import { DATA_DIR, UserError, writeCoach } from "./data-dir.ts";
+import {
+  applyUpdate,
+  readSettings,
+  SettingsError,
+  settingsView,
+  writeSettings,
+} from "./settings.ts";
 import { WORKOUT_SCHEMA, WORKOUT_SYSTEM_PROMPT } from "./workout-prompt.ts";
 import { SendError, sendWorkout } from "./workout.ts";
 
@@ -114,19 +122,25 @@ function streamSync(res: ServerResponse, args: string[]) {
   res.on("close", () => run.listeners.delete(write));
 }
 
+/** The files of data/ the page may read. settings.json is not one of them. */
+const DATA_FILES = /^(index|health|coach|plan|workouts)\.json$|^fit\/\d+\.fit$/;
+
 function serveFile(req: IncomingMessage, res: ServerResponse, path: string) {
-  let relative: string;
+  let decoded: string;
   try {
-    // The leading "/" keeps ".." from leaving the folder
-    relative = normalize(decodeURIComponent(path)).slice(1);
+    decoded = decodeURIComponent(path);
   } catch {
     return send(res, 400, "Bad request");
   }
-  // Only the page and data/ are served. Everything else in the folder stays private.
-  const dataPrefix = `data${sep}`;
-  const file = relative.startsWith(dataPrefix)
-    ? join(DATA_DIR, relative.slice(dataPrefix.length))
-    : join(DIST, relative || "index.html");
+  let file: string;
+  if (decoded.startsWith("/data/")) {
+    const name = decoded.slice("/data/".length);
+    if (!DATA_FILES.test(name)) return send(res, 404, "Not found");
+    file = join(DATA_DIR, name);
+  } else {
+    // The leading "/" keeps ".." from leaving the folder
+    file = join(DIST, normalize(decoded).slice(1) || "index.html");
+  }
   let stats: Stats;
   try {
     stats = statSync(file);
@@ -215,6 +229,58 @@ async function saveCoach(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+function sendJson(res: ServerResponse, data: unknown) {
+  res.writeHead(200, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+  });
+  res.end(JSON.stringify(data));
+}
+
+/** Browsers add Origin to cross-site requests, and Sec-Fetch-Site to all of them. */
+function isForeignRead(req: IncomingMessage, host: string) {
+  const { origin } = req.headers;
+  const site = req.headers["sec-fetch-site"];
+  return (
+    (origin !== undefined && origin !== `http://${host}`) ||
+    (site !== undefined && site !== "same-origin" && site !== "none")
+  );
+}
+
+async function handleSettings(
+  req: IncomingMessage,
+  res: ServerResponse,
+  host: string,
+) {
+  try {
+    if (req.method === "GET") {
+      if (isForeignRead(req, host)) return send(res, 403, "Not allowed");
+      return sendJson(res, settingsView(readSettings(DATA_DIR)));
+    }
+    if (req.method !== "PUT") return send(res, 405, "Not allowed");
+    if (req.headers.origin !== `http://${host}`)
+      return send(res, 403, "Not allowed");
+    const settings = readSettings(DATA_DIR);
+    const body = await readBody(req);
+    if (body === null) return send(res, 400, "The request is too large");
+    let update: unknown;
+    try {
+      update = JSON.parse(body);
+    } catch {
+      return send(res, 400, "The body must be JSON");
+    }
+    const updated = applyUpdate(settings, update);
+    writeSettings(DATA_DIR, updated);
+    sendJson(res, settingsView(updated));
+  } catch (error) {
+    if (error instanceof SettingsError) return send(res, 400, error.message);
+    if (error instanceof UserError) return send(res, 500, error.message);
+    console.error(error);
+    if (!res.headersSent) send(res, 500, "The settings could not be saved");
+    else res.end();
+  }
+}
+
 const WORKOUT_TOOLS = [
   "upload_workout",
   "schedule_workout",
@@ -299,6 +365,7 @@ const server = createServer((req, res) => {
       );
     return send(res, req.method === "POST" ? 403 : 405, "Not allowed");
   }
+  if (path === "/api/settings") return handleSettings(req, res, host);
   if (path === "/api/coach") {
     if (req.method !== "POST") return send(res, 405, "Not allowed");
     if (req.headers.origin !== `http://${host}`)
