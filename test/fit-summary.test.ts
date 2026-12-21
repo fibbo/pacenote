@@ -73,8 +73,15 @@ test("cycling cadence is not doubled", () => {
 });
 
 test("without an activity message, local time uses this computer's offset", () => {
-  const [s] = summaries({ start, samples: [[0, 0]] });
-  assert.equal(s.local, start - new Date(start).getTimezoneOffset() * 60000);
+  const zone = process.env.TZ;
+  process.env.TZ = "Europe/Zurich";
+  try {
+    const [s] = summaries({ start, samples: [[0, 0]] });
+    assert.equal(s.local, start + 3600_000);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });
 
 test("each session gives a summary", () => {
@@ -94,10 +101,56 @@ test("a Polar summary keeps the Polar id", () => {
   const scan = scanFit(fitFile({ start, samples: [[0, 0]] }));
   assert.ok(scan);
   const [s] = summariesFromFit(scan, "polar", "2AC312F");
+  assert.equal(s.source, "polar");
   assert.deepEqual(s.sourceIds, { polar: "2AC312F" });
 });
 
 test("a missing value is null", () => {
   const [s] = summaries({ start, samples: [[0, 0]] });
   assert.equal(s.dist, null);
+});
+
+test("moving time falls back to timer time and speed to avgSpeed", () => {
+  const [s] = summaries({
+    start,
+    samples: [[0, 0]],
+    session: { totalTimerTime: 1200.04, avgSpeed: 2.5 },
+  });
+  assert.equal(s.mov, 1200);
+  assert.equal(s.spd, 2.5);
+});
+
+test("the start position is in degrees", () => {
+  const [s] = summaries({
+    start,
+    samples: [[0, 0]],
+    session: { startPositionLat: 2 ** 30, startPositionLong: -(2 ** 29) },
+  });
+  assert.equal(s.lat, 90);
+  assert.equal(s.lon, -45);
+});
+
+test("cadence is doubled on trail runs and hikes", () => {
+  for (const [sport, subSport] of [
+    ["running", "trail"],
+    ["hiking", undefined],
+  ]) {
+    const [s] = summaries({
+      start,
+      samples: [[0, 0]],
+      sport,
+      subSport,
+      session: { avgCadence: 60 },
+    });
+    assert.equal(s.cad, 120);
+  }
+});
+
+test("a field that is not a finite number is null", () => {
+  const scan = scanFit(fitFile({ start, samples: [[0, 0]] }));
+  assert.ok(scan);
+  scan.sessions[0].values = { totalDistance: NaN, avgHeartRate: "150" };
+  const [s] = summariesFromFit(scan, "file", null);
+  assert.equal(s.dist, null);
+  assert.equal(s.hr, null);
 });

@@ -30,7 +30,8 @@ export interface FitSession {
 
 const FIT_EPOCH_S = 631065600;
 
-const ms = (v: unknown) => (v instanceof Date ? v.getTime() : null);
+const ms = (v: unknown) =>
+  v instanceof Date && Number.isFinite(v.getTime()) ? v.getTime() : null;
 
 /**
  * VO2 max from Garmin's undocumented message 140, if the activity produced an
