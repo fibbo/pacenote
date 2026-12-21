@@ -1,0 +1,216 @@
+// Asks Anthropic, OpenAI or an OpenAI-compatible address for an answer that follows a JSON schema.
+
+import { CoachError, describeDuration } from "./coach-error.ts";
+
+export type ApiProvider = "anthropic" | "openai" | "compatible";
+
+export const DEFAULT_MODELS = {
+  anthropic: "claude-opus-5-5",
+  openai: "gpt-6.3-astra",
+};
+export const ANTHROPIC_ADDRESS = "https://api.anthropic.com";
+export const OPENAI_ADDRESS = "https://api.openai.com/v1";
+
+const ANTHROPIC_VERSION = "2026-10-21";
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+const FALLBACK_MODELS = [
+  "claude-fable-5-2",
+  "claude-fable-5-1",
+  "claude-opus-5-5",
+  "claude-opus-5",
+  "claude-sonnet-5-5",
+];
+const MAX_TOKENS = 32000;
+
+export interface ApiCall {
+  provider: ApiProvider;
+  /** null only for "compatible" without a key */
+  key: string | null;
+  model: string;
+  /** Base address. Fixed for anthropic and openai, settable for tests. */
+  address: string;
+  systemPrompt: string;
+  prompt: string;
+  schema: object;
+  timeoutMs: number;
+  /** Used in "<name> returned no <what>." */
+  what: string;
+}
+
+/** "Anthropic", "OpenAI", or "The coach at <host>" for the other address */
+export function apiName(provider: ApiProvider, address: string): string {
+  if (provider === "anthropic") return "Anthropic";
+  if (provider === "openai") return "OpenAI";
+  try {
+    return `The coach at ${new URL(address).host}`;
+  } catch {
+    return "The coach at that address";
+  }
+}
+
+type Json = Record<string, any>;
+
+async function post(
+  url: string,
+  headers: Record<string, string>,
+  body: object,
+  name: string,
+  timeoutMs: number,
+  key: string | null,
+): Promise<Json> {
+  const hideKey = (text: string) => (key ? text.replaceAll(key, "••••") : text);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status === 401 || res.status === 403)
+      throw new CoachError(`${name} refused the key. Check it in Settings.`);
+    if (!res.ok) {
+      const message = await res
+        .json()
+        .then((b) => (b as Json)?.error?.message)
+        .catch(() => undefined);
+      const detail =
+        typeof message === "string" && message ? message : res.statusText;
+      throw new CoachError(
+        `${name} answered HTTP ${res.status}: ${hideKey(detail)}`,
+      );
+    }
+    return (await res.json()) as Json;
+  } catch (e) {
+    if (e instanceof CoachError) throw e;
+    if (e instanceof Error && e.name === "TimeoutError")
+      throw new CoachError(
+        `${name} took longer than ${describeDuration(timeoutMs)}.`,
+      );
+    const cause = e instanceof Error ? (e.cause ?? e) : e;
+    const message = cause instanceof Error ? cause.message : String(cause);
+    throw new CoachError(`Could not reach ${name}: ${hideKey(message)}`);
+  }
+}
+
+class Declined {}
+class CutOff {}
+
+function parseAnswer(text: unknown): unknown {
+  if (typeof text !== "string") return undefined;
+  try {
+    const value = JSON.parse(text);
+    return typeof value === "object" && value !== null ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readAnthropic(res: Json): unknown {
+  if (res.stop_reason === "refusal") throw new Declined();
+  if (res.stop_reason === "max_tokens") throw new CutOff();
+  if (res.stop_reason !== "end_turn") return undefined;
+  const blocks: Json[] = Array.isArray(res.content) ? res.content : [];
+  return parseAnswer(blocks.filter((b) => b?.type === "text").at(-1)?.text);
+}
+
+function readOpenAI(res: Json): unknown {
+  const output: Json[] = Array.isArray(res.output) ? res.output : [];
+  const parts: Json[] = output
+    .filter((item) => item?.type === "message")
+    .flatMap((item) => (Array.isArray(item.content) ? item.content : []));
+  if (parts.some((p) => p?.type === "refusal")) throw new Declined();
+  if (res.status === "incomplete") throw new CutOff();
+  return parseAnswer(parts.find((p) => p?.type === "output_text")?.text);
+}
+
+function readCompatible(res: Json): unknown {
+  const choice = res.choices?.[0];
+  const message = choice?.message;
+  if (typeof message?.refusal === "string" && message.refusal)
+    throw new Declined();
+  if (choice?.finish_reason === "length") throw new CutOff();
+  return parseAnswer(message?.content);
+}
+
+/** Sends one request and returns the parsed JSON answer. */
+export async function askApi(call: ApiCall): Promise<unknown> {
+  const { provider, key, model, address, systemPrompt, prompt, schema } = call;
+  const name = apiName(provider, address);
+  const send = (url: string, headers: Record<string, string>, body: object) =>
+    post(`${address}${url}`, headers, body, name, call.timeoutMs, key);
+
+  let answer: unknown;
+  try {
+    if (provider === "anthropic") {
+      const fallbacks = FALLBACK_MODELS.includes(model);
+      answer = readAnthropic(
+        await send(
+          "/v1/messages",
+          {
+            "x-api-key": key ?? "",
+            "anthropic-version": ANTHROPIC_VERSION,
+            ...(fallbacks ? { "anthropic-beta": FALLBACK_BETA } : {}),
+          },
+          {
+            model,
+            max_tokens: MAX_TOKENS,
+            system: systemPrompt,
+            messages: [{ role: "user", content: prompt }],
+            output_config: { format: { type: "json_schema", schema } },
+            ...(fallbacks ? { fallbacks: "default" } : {}),
+          },
+        ),
+      );
+    } else if (provider === "openai") {
+      answer = readOpenAI(
+        await send(
+          "/responses",
+          { authorization: `Bearer ${key}` },
+          {
+            model,
+            instructions: systemPrompt,
+            input: prompt,
+            max_output_tokens: MAX_TOKENS,
+            text: {
+              format: {
+                type: "json_schema",
+                name: "answer",
+                schema,
+                strict: true,
+              },
+            },
+          },
+        ),
+      );
+    } else {
+      answer = readCompatible(
+        await send(
+          "/chat/completions",
+          key ? { authorization: `Bearer ${key}` } : {},
+          {
+            model,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: prompt },
+            ],
+            response_format: {
+              type: "json_schema",
+              json_schema: { name: "answer", schema, strict: true },
+            },
+          },
+        ),
+      );
+    }
+  } catch (e) {
+    if (e instanceof Declined)
+      throw new CoachError(`${name} declined to answer.`);
+    if (e instanceof CutOff)
+      throw new CoachError(
+        `${name}'s answer was cut off before it was complete.`,
+      );
+    throw e;
+  }
+  if (answer === undefined)
+    throw new CoachError(`${name} returned no ${call.what}.`);
+  return answer;
+}

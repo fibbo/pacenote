@@ -12,9 +12,9 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { CoachError, describeDuration } from "./coach-error.ts";
 
-/** An error whose message is safe to show to the user as it is. */
-export class ClaudeError extends Error {}
+export class ClaudeError extends CoachError {}
 
 function isExecutable(path: string): boolean {
   try {
@@ -36,12 +36,6 @@ export function findClaude(
     join(home, ".local/bin/claude"),
   ];
   return candidates.find(isExecutable) ?? null;
-}
-
-function describeDuration(ms: number): string {
-  if (ms < 60_000) return `${Math.round(ms / 1000)} seconds`;
-  const minutes = Math.round(ms / 60_000);
-  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
 }
 
 function lastLine(text: string): string {
