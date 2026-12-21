@@ -1,11 +1,14 @@
 // Builds small .fit files for tests with the Garmin SDK.
 import {
   Encoder,
+  type ActivityMesg,
   type FileIdMesg,
   Profile,
   type RecordMesg,
   type SessionMesg,
 } from "@garmin/fitsdk";
+
+const FIT_EPOCH_S = 631065600;
 
 export function fitFile(o: {
   /** UTC ms */
@@ -15,6 +18,12 @@ export function fitFile(o: {
   gps?: boolean;
   /** [seconds from start, seconds] of each session; one for the whole file when missing */
   sessions?: [number, number][];
+  sport?: string;
+  subSport?: string;
+  /** Local time minus UTC, s. Writes an activity message when given. */
+  localOffsetS?: number;
+  /** Merged into each session message */
+  session?: Partial<SessionMesg>;
 }): Uint8Array {
   const at = (s: number) => new Date(o.start + s * 1000);
   const encoder = new Encoder();
@@ -41,8 +50,20 @@ export function fitFile(o: {
       timestamp: at(s + seconds),
       startTime: at(s),
       totalElapsedTime: seconds,
-    };
+      ...(o.sport && { sport: o.sport }),
+      ...(o.subSport && { subSport: o.subSport }),
+      ...o.session,
+    } as SessionMesg;
     encoder.onMesg(Profile.MesgNum.SESSION, session);
+  }
+  if (o.localOffsetS != null) {
+    const activity: ActivityMesg = {
+      timestamp: at(last),
+      localTimestamp: Math.round(
+        at(last).getTime() / 1000 - FIT_EPOCH_S + o.localOffsetS,
+      ),
+    };
+    encoder.onMesg(Profile.MesgNum.ACTIVITY, activity);
   }
   return encoder.close();
 }

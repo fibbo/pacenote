@@ -1,5 +1,5 @@
 // Reads what an activity summary needs from a .fit file.
-import { Decoder, Stream } from "@garmin/fitsdk";
+import { type ActivityMesg, Decoder, Stream } from "@garmin/fitsdk";
 
 export interface FitScan {
   /**
@@ -14,7 +14,21 @@ export interface FitScan {
   track: { time: number[]; distance: (number | null)[] };
   gps: boolean;
   vo2: number | null;
+  /** One per session message with a start time, in file order */
+  sessions: FitSession[];
+  /** Local time minus UTC from the activity message, ms. null when it has none. */
+  localOffsetMs: number | null;
 }
+
+export interface FitSession {
+  start: number;
+  sport: string | null;
+  subSport: string | null;
+  /** The decoded session message */
+  values: Record<string, unknown>;
+}
+
+const FIT_EPOCH_S = 631065600;
 
 const ms = (v: unknown) => (v instanceof Date ? v.getTime() : null);
 
@@ -31,6 +45,14 @@ function vo2Of(messages: Record<string, unknown>) {
       return Math.round(((estimate as number) * 3.5) / 65536);
   }
   return null;
+}
+
+// The SDK's types say Date, but it decodes localTimestamp as a number of seconds.
+function localOffsetOf(activity: ActivityMesg | undefined) {
+  const utc = ms(activity?.timestamp),
+    local = activity?.localTimestamp as unknown;
+  if (utc == null || typeof local !== "number") return null;
+  return (local + FIT_EPOCH_S) * 1000 - utc;
 }
 
 /** null when the file is not an activity or can't be read. */
@@ -69,9 +91,17 @@ export function scanFit(data: Uint8Array): FitScan | null {
     }
   }
   const sessions: [number, number][] = [];
+  const fitSessions: FitSession[] = [];
   for (const s of messages.sessionMesgs ?? []) {
     const start = ms(s.startTime);
-    if (start != null) sessions.push([start, Number(s.totalElapsedTime) || 0]);
+    if (start == null) continue;
+    sessions.push([start, Number(s.totalElapsedTime) || 0]);
+    fitSessions.push({
+      start,
+      sport: typeof s.sport === "string" ? s.sport : null,
+      subSport: typeof s.subSport === "string" ? s.subSport : null,
+      values: { ...s },
+    });
   }
   if (first == null || last == null) {
     if (!sessions.length) return null;
@@ -90,5 +120,7 @@ export function scanFit(data: Uint8Array): FitScan | null {
     track,
     gps,
     vo2: vo2Of(messages as Record<string, unknown>),
+    sessions: fitSessions,
+    localOffsetMs: localOffsetOf(messages.activityMesgs?.[0]),
   };
 }
