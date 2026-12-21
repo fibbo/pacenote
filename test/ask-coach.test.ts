@@ -146,12 +146,21 @@ test("compatible without a key sends no authorization header", async () => {
 
 test("passes what through to the error", async () => {
   settings({ provider: "compatible", compatible: { address, model: "m" } });
+  const normal = server.listeners("request");
   server.removeAllListeners("request");
   server.on("request", (_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.end("nope");
   });
-  await assert.rejects(ask({ what: "test answer" }), /returned no test answer/);
+  try {
+    await assert.rejects(
+      ask({ what: "test answer" }),
+      /returned no test answer/,
+    );
+  } finally {
+    server.removeAllListeners("request");
+    for (const listener of normal) server.on("request", listener as never);
+  }
 });
 
 test("names the coach", () => {
