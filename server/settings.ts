@@ -32,7 +32,7 @@ export function readSettings(out: string): Settings {
     new UserError(
       `${path} can't be read (${reason}). Fix it or delete it, then add your keys again in Settings.`,
     );
-  let file: Settings;
+  let file: { version?: unknown; garmin?: { apiKey?: unknown } } | null;
   try {
     file = JSON.parse(readFileSync(path, "utf8"));
   } catch {

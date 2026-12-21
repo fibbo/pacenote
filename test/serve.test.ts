@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -12,6 +12,9 @@ import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+
+const ROOT = join(import.meta.dirname, "..");
+const SERVE = join(ROOT, "server", "serve.ts");
 
 let dir = "";
 let port: number;
@@ -70,14 +73,18 @@ before(async () => {
   port = await freePort();
   const env: NodeJS.ProcessEnv = { ...process.env, PACENOTE_DATA_DIR: dir };
   delete env.GARMIN_API_KEY;
-  server = spawn("node", ["server/serve.ts", "--port", String(port)], {
+  server = spawn(process.execPath, [SERVE, "--port", String(port)], {
     env,
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
+  let stderr = "";
+  server.stderr?.setEncoding("utf8");
+  server.stderr?.on("data", (chunk) => (stderr += chunk));
   let exited = false;
   server.on("exit", () => (exited = true));
   for (let tries = 0; ; tries++) {
-    if (exited) throw new Error("The server stopped before it answered");
+    if (exited)
+      throw new Error(`The server stopped before it answered:\n${stderr}`);
     if (tries > 100) throw new Error("The server did not start");
     try {
       if ((await call("GET", "/api/sync")).status === 200) break;
@@ -144,6 +151,34 @@ test("shows the settings, but not to another site", async () => {
     Origin: "http://evil.example",
   });
   assert.equal(other.status, 403);
+});
+
+test("refuses a settings request that the browser marks cross-site", async () => {
+  const res = await call("GET", "/api/settings", {
+    "Sec-Fetch-Site": "cross-site",
+  });
+  assert.equal(res.status, 403);
+});
+
+test("removes a saved key", async () => {
+  await putSettings(GOOD_UPDATE, sameOrigin());
+  const res = await putSettings('{"remove":["garmin.apiKey"]}', sameOrigin());
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body).garmin.apiKey, { set: false });
+});
+
+test("the sync command says when no source is set up", () => {
+  const out = mkdtempSync(join(tmpdir(), "pacenote-sync-"));
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.GARMIN_API_KEY;
+  const result = spawnSync(
+    process.execPath,
+    [join(ROOT, "server", "sync.ts"), "--out", out],
+    { env, encoding: "utf8" },
+  );
+  rmSync(out, { recursive: true, force: true });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /No activity source is set up/);
 });
 
 test("refuses a bad update", async () => {
