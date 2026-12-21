@@ -282,3 +282,26 @@ export type SyncEvent =
       state: "updating" | "updated" | "unchanged" | "failed";
       text: string;
     };
+
+/** A secret as the page sees it: whether it is set and its last 4 characters */
+export type SecretView = { set: false } | { set: true; last4: string };
+
+export type SyncSource = "garmin";
+
+export interface SettingsView {
+  garmin: {
+    apiKey: SecretView;
+    /** The settings have no key but GARMIN_API_KEY is set */
+    fromEnv: boolean;
+  };
+  /** The sources the Sync button can sync */
+  sources: SyncSource[];
+}
+
+export type SecretName = "garmin.apiKey";
+
+export interface SettingsUpdate {
+  /** An empty secret keeps the stored one */
+  garmin?: { apiKey?: string };
+  remove?: SecretName[];
+}

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -39,10 +40,18 @@ export class UserError extends Error {}
 export const fitPath = (out: string, id: number) =>
   join(out, "fit", `${id}.fit`);
 
-/** Writes to a temporary file first, so readers never see a half-written file. */
-function writeAtomically(path: string, data: string | Uint8Array) {
+/**
+ * Writes to a temporary file first, so readers never see a half-written file.
+ * With a mode, a leftover temporary file is removed first, so the mode always applies.
+ */
+export function writeAtomically(
+  path: string,
+  data: string | Uint8Array,
+  mode?: number,
+) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(`${path}.tmp`, data);
+  if (mode !== undefined) rmSync(`${path}.tmp`, { force: true });
+  writeFileSync(`${path}.tmp`, data, { mode });
   renameSync(`${path}.tmp`, path);
 }
 

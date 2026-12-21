@@ -1,6 +1,7 @@
 // Syncs activities from Garmin Connect into data/ with the Garmin Connect Personal API.
+// The key comes from data/settings.json, else from GARMIN_API_KEY.
 //
-// Usage: GARMIN_API_KEY=... npm run sync [-- --out data]
+// Usage: npm run sync [-- --out data]
 //
 // Refreshes the summaries of all activities and downloads the .fit file of every
 // activity that has none in data/fit/ yet. Works on top of an imported export or
@@ -26,12 +27,8 @@ import {
 import { scanFit } from "./fit-scan.ts";
 import { runPlanStep } from "./coach.ts";
 import { syncHealth } from "./health.ts";
-import {
-  type ApiActivity,
-  GarminApi,
-  HttpError,
-  KEY_URL,
-} from "./garmin-api.ts";
+import { type ApiActivity, GarminApi, HttpError } from "./garmin-api.ts";
+import { garminKey } from "./settings.ts";
 
 /** What the sync uses of the Garmin Connect API */
 export type SyncApi = Pick<
@@ -100,10 +97,10 @@ const count = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
 async function sync(out: string, report: Report) {
-  const key = process.env.GARMIN_API_KEY?.trim();
+  const key = garminKey(out);
   if (!key)
     throw new UserError(
-      `GARMIN_API_KEY is not set. Create a key at ${KEY_URL} and set GARMIN_API_KEY in the shell that starts Pacenote.`,
+      "No activity source is set up. Open Settings in Pacenote and add your Garmin key.",
     );
   const status = (text: string) => report({ type: "status", text });
   status("Connecting to Garmin Connect");
