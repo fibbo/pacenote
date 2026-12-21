@@ -1,3 +1,5 @@
+import type { Source } from "./data-format.ts";
+
 export type SportKey = "run" | "bike" | "swim" | "hike" | "strength" | "other";
 
 /** One value per recorded sample. null where the sample has no value. */
@@ -5,6 +7,7 @@ export type Series = (number | null)[];
 
 export interface Activity {
   id: number;
+  source: Source;
   name: string;
   /** Garmin activity type, e.g. "trail_running" */
   type: string;

@@ -12,14 +12,20 @@
     done: "Plan updated",
     error: "Plan not updated",
   };
+  const UPLOAD_TITLES: Record<PanelKind, string> = {
+    busy: "Adding files",
+    done: "Files added",
+    error: "Files not added",
+  };
   /** A full sync is busy with the plan at its end */
   const aboutPlan = $derived(
-    sync.planOnly ||
+    sync.kind === "plan" ||
       (sync.panel?.kind === "busy" && coach.planStatus.state === "updating"),
   );
 
   const title = $derived.by(() => {
     const kind = sync.panel?.kind ?? "busy";
+    if (sync.kind === "upload") return UPLOAD_TITLES[kind];
     if (!aboutPlan) return TITLES[kind];
     // Claude kept every session
     if (kind === "done" && sync.planResult === "unchanged")

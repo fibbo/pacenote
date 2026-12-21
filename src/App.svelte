@@ -8,6 +8,7 @@
   import Header from "./Header.svelte";
   import Overview from "./overview/Overview.svelte";
   import { loadSettings, settings } from "./settings/settings-data.svelte";
+  import AddFiles from "./settings/AddFiles.svelte";
   import Settings from "./settings/Settings.svelte";
   import { canonicalHash, closeByBack, parseRoute, type Route } from "./route";
   import { app, closeActivity, stepThroughList } from "./state.svelte";
@@ -160,7 +161,10 @@
           <p>
             {settings.error ?? "Tell Pacenote where your activities come from."}
           </p>
-          <a class="icon-btn" href="#/settings">Open settings</a>
+          <div class="actions">
+            <a class="icon-btn" href="#/settings">Open settings</a>
+            <AddFiles onChange={load} />
+          </div>
         {:else}
           <h2>No activities yet</h2>
           <p>
@@ -178,10 +182,16 @@
   {/if}
 {/if}
 {#if app.tab === "settings"}
-  <Settings />
+  <Settings onChange={load} />
 {/if}
 
 <style>
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
   .empty a.icon-btn {
     text-decoration: none;
   }

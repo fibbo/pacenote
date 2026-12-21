@@ -1,16 +1,23 @@
-<!-- The settings page: the Garmin Connect key and the coach. -->
+<!-- The settings page: the Garmin Connect key, adding files and the coach. -->
 <script lang="ts">
+  import { app } from "../state.svelte";
+  import AddFiles from "./AddFiles.svelte";
   import CoachCard from "./CoachCard.svelte";
   import SecretInput from "./SecretInput.svelte";
   import { updateSettings, settings } from "./settings-data.svelte";
 
   const KEY_URL = "https://connect.garmin.com/app/settings/personalApiToken";
 
+  let { onChange }: { onChange: () => void } = $props();
+
   let draft = $state("");
   let busy = $state(false);
   let error = $state("");
 
   const garmin = $derived(settings.view?.garmin);
+  const fromFiles = $derived(
+    app.activities.filter((a) => a.source === "file").length,
+  );
 
   async function change(update: Parameters<typeof updateSettings>[0]) {
     busy = true;
@@ -88,6 +95,19 @@
               It expires after at most a year. Garmin emails you before that.
             </p>
           </form>
+          <div class="files">
+            <div class="row-h">
+              <h3>Files</h3>
+              {#if fromFiles}
+                <span class="state">{fromFiles} activities from files</span>
+              {/if}
+            </div>
+            <div class="buttons"><AddFiles {onChange} /></div>
+            <p class="muted">
+              From any watch: COROS, Wahoo, Suunto, Polar Flow exports and
+              others. A .zip of many files works too.
+            </p>
+          </div>
         </div>
       </div>
       <CoachCard />
@@ -114,6 +134,13 @@
   h3 {
     margin: 0;
     font-size: 14px;
+  }
+  .files {
+    display: grid;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
   }
   .row-h {
     display: flex;

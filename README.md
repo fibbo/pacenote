@@ -91,6 +91,14 @@ The page can't call Garmin's API itself, so the server runs the sync and streams
 The key is kept in `data/settings.json`, readable only by your user, and never sent to the page or committed.
 `npm run sync` runs the same sync in the terminal.
 
+## Add files
+
+To add activities from any watch, open Settings and click **Add .fit or .zip files**, or use the same button on the first screen of an empty Pacenote.
+Pick several `.fit` files at once, or a `.zip` with many of them.
+Each file becomes an activity, or one per session for a multisport file.
+A file of an activity that is already here is skipped, so adding the same files twice is safe.
+The files of one go can be 200 MB together at most, so add a large export in smaller groups.
+
 ## Import an export
 
 Request a data export from Garmin, unpack it, then run:
@@ -149,6 +157,7 @@ It looks for Chrome in the usual places, set `CHROME` to its path if it is somew
   - `fit.ts` - decodes a `.fit` file into a track with Garmin's FIT SDK.
     It loads with the first recording, as the SDK is large.
   - `Header.svelte`, `SyncPanel.svelte`, `sync.svelte.ts` - the top bar, and the Sync button with its progress panel
+  - `settings/` - the settings page, and `AddFiles.svelte`, the button that adds `.fit` and `.zip` files
   - `theme-core.ts`, `theme.svelte.ts`, `ThemeMenu.svelte` - the palette (Periwinkle, Coral, Cobalt) and the auto, light and dark mode, and the menu to pick them
   - `ActivitiesView.svelte`, `Sidebar.svelte` - the main page: filters and list on the left, and on the right the open activity or, with none open, the coach
   - `sports.ts`, `SportBadge.svelte` - sport groups, icons and per-sport rules (pace or speed, cadence per leg)
@@ -168,6 +177,7 @@ It looks for Chrome in the usual places, set `CHROME` to its path if it is somew
   - `workouts.ts` - which sessions can be sent to the watch, and whether a sent one is still up to date
 - `server/`
   - `serve.ts` - serves `dist/` and `data/` on 127.0.0.1 and runs the sync when the page asks
+  - `upload.ts` - adds the `.fit` and `.zip` files picked in the page → `data/`
   - `sync.ts` - Garmin Connect Personal API → `data/`, then the plan update
   - `health.ts` - daily health values from the Personal API → `data/health.json`
   - `coach.ts` - asks Claude Code for an updated plan → `data/plan.json`

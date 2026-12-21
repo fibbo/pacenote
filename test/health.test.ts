@@ -15,6 +15,7 @@ const TODAY = "2026-12-08";
 function load(day: Day, n: number | null): Activity {
   return {
     id: 1,
+    source: "garmin",
     name: "x",
     type: "running",
     sport: "run",

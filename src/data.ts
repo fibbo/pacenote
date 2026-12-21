@@ -16,6 +16,7 @@ function toActivity(raw: Summary): Activity {
   const sport = sportOf(raw.type);
   return {
     id: raw.id,
+    source: raw.source,
     name,
     type: raw.type,
     sport,
