@@ -5,7 +5,8 @@
 // Only listens on 127.0.0.1. GET /api/sync says whether a sync is running.
 // POST /api/sync starts one, unless one is running already, and streams its
 // SyncEvents as JSON lines until it ends. POST /api/sync?only=plan runs just the
-// plan update. POST /api/coach saves the notes for the coach. POST /api/workout
+// plan update. POST /api/coach saves the notes for the coach. POST /api/coach/test
+// asks the chosen coach for a tiny answer, to check that it works. POST /api/workout
 // sends a planned session to the watch through Claude Code, one at a time.
 // GET and PUT /api/settings show and change the keys, which never leave the server.
 import { execFile, fork } from "node:child_process";
@@ -25,6 +26,8 @@ import {
   garminMcpConfig,
   runClaude,
 } from "./claude.ts";
+import { askCoach } from "./ask-coach.ts";
+import { CoachError } from "./coach-error.ts";
 import { DATA_DIR, upgradeIndex, UserError, writeCoach } from "./data-dir.ts";
 import {
   applyUpdate,
@@ -255,7 +258,14 @@ async function handleSettings(
   try {
     if (req.method === "GET") {
       if (isForeignRead(req, host)) return send(res, 403, "Not allowed");
-      return sendJson(res, settingsView(readSettings(DATA_DIR)));
+      return sendJson(
+        res,
+        settingsView(
+          readSettings(DATA_DIR),
+          process.env,
+          findClaude() !== null,
+        ),
+      );
     }
     if (req.method !== "PUT") return send(res, 405, "Not allowed");
     if (req.headers.origin !== `http://${host}`)
@@ -271,12 +281,41 @@ async function handleSettings(
     // No await from here on, so two PUTs at once can't overwrite each other
     const updated = applyUpdate(readSettings(DATA_DIR), update);
     writeSettings(DATA_DIR, updated);
-    sendJson(res, settingsView(updated));
+    sendJson(res, settingsView(updated, process.env, findClaude() !== null));
   } catch (error) {
     if (error instanceof SettingsError) return send(res, 400, error.message);
     if (error instanceof UserError) return send(res, 500, error.message);
     console.error(error);
     if (!res.headersSent) send(res, 500, "The settings could not be saved");
+    else res.end();
+  }
+}
+
+const TEST_SCHEMA = {
+  type: "object",
+  properties: { ok: { type: "boolean" } },
+  required: ["ok"],
+  additionalProperties: false,
+};
+
+async function testCoach(res: ServerResponse) {
+  const started = Date.now();
+  try {
+    await askCoach({
+      out: DATA_DIR,
+      systemPrompt:
+        "You check that a connection works. Answer only with the JSON asked for.",
+      prompt: 'Answer with {"ok": true}.',
+      schema: TEST_SCHEMA,
+      timeoutMs: 120_000,
+      what: "answer",
+    });
+    sendJson(res, { ok: true, ms: Date.now() - started });
+  } catch (error) {
+    if (error instanceof CoachError)
+      return sendJson(res, { ok: false, error: error.message });
+    console.error(error);
+    if (!res.headersSent) send(res, 500, "The test could not run");
     else res.end();
   }
 }
@@ -366,6 +405,12 @@ const server = createServer((req, res) => {
     return send(res, req.method === "POST" ? 403 : 405, "Not allowed");
   }
   if (path === "/api/settings") return handleSettings(req, res, host);
+  if (path === "/api/coach/test") {
+    if (req.method !== "POST") return send(res, 405, "Not allowed");
+    if (req.headers.origin !== `http://${host}`)
+      return send(res, 403, "Not allowed");
+    return testCoach(res);
+  }
   if (path === "/api/coach") {
     if (req.method !== "POST") return send(res, 405, "Not allowed");
     if (req.headers.origin !== `http://${host}`)

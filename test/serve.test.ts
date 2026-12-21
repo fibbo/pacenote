@@ -205,3 +205,58 @@ test("reports a settings file that can't be read and leaves it alone", async () 
 test("allows only GET and PUT on the settings", async () => {
   assert.equal((await call("DELETE", "/api/settings")).status, 405);
 });
+
+function coachSettings(coach: object) {
+  writeFileSync(
+    settingsFile(),
+    JSON.stringify({ version: 1, garmin: { apiKey: null }, coach }),
+  );
+}
+
+const postTest = (headers: Record<string, string>) =>
+  call("POST", "/api/coach/test", headers);
+
+test("the coach test answers with the time", async () => {
+  const fake = createServer((req, res) => {
+    req.resume();
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        choices: [{ message: { content: '{"ok":true}' } }],
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port: fakePort } = fake.address() as { port: number };
+    coachSettings({
+      provider: "compatible",
+      compatible: {
+        address: `http://127.0.0.1:${fakePort}`,
+        apiKey: null,
+        model: "test-model",
+      },
+    });
+    const res = await postTest(sameOrigin());
+    assert.equal(res.status, 200);
+    const body = JSON.parse(res.body);
+    assert.equal(body.ok, true);
+    assert.equal(typeof body.ms, "number");
+  } finally {
+    fake.close();
+  }
+});
+
+test("the coach test reports the error", async () => {
+  coachSettings({ provider: "anthropic", anthropic: { apiKey: null } });
+  const res = await postTest(sameOrigin());
+  assert.equal(res.status, 200);
+  const body = JSON.parse(res.body);
+  assert.equal(body.ok, false);
+  assert.match(body.error, /Add your Anthropic key/);
+});
+
+test("refuses a coach test from another site", async () => {
+  assert.equal((await postTest({ Origin: "http://evil.test" })).status, 403);
+  assert.equal((await postTest({})).status, 403);
+});
