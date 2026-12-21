@@ -435,7 +435,13 @@ async function* capped(req: IncomingMessage) {
   }
 }
 
-/** Answers without reading the rest of the body, and closes the connection so the browser stops sending it */
+const LINGER_BYTES = 200 * MB;
+const LINGER_MS = 5000;
+
+/**
+ * Answers without using the rest of the body, and closes the connection after it.
+ * Closing with unread data can lose the answer, so the rest is read and dropped first, up to a limit.
+ */
 function refuse(
   req: IncomingMessage,
   res: ServerResponse,
@@ -444,9 +450,24 @@ function refuse(
 ) {
   res.writeHead(status, {
     "Content-Type": "text/plain; charset=utf-8",
+    "Content-Length": Buffer.byteLength(text),
     Connection: "close",
   });
-  res.end(text, () => req.destroy());
+  // Ending the response would close the connection, so that waits until the body is read
+  res.write(text);
+  let read = 0;
+  const close = () => {
+    if (res.writableEnded) return;
+    clearTimeout(timer);
+    res.end(() => req.destroy());
+  };
+  const timer = setTimeout(close, LINGER_MS);
+  req.on("data", (chunk: Buffer) => {
+    read += chunk.length;
+    if (read > LINGER_BYTES) close();
+  });
+  req.on("end", close);
+  req.resume();
 }
 
 const uploadExtension = (name: string) => {

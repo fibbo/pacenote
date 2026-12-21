@@ -471,6 +471,11 @@ test("refuses an upload while a run is going", async () => {
     assert.equal(early.status, 409);
     assert.match(early.body, /^Files are being added\./);
     assert.equal(early.headers.connection, "close");
+    for (let i = 0; i < 5; i++)
+      assert.deepEqual(await postMegabytes(slow.port), {
+        status: 409,
+        text: "Files are being added. Add these when they are done.",
+      });
     assert.deepEqual(uploadFolders(slow.tmp), folders);
     const state = await (
       await fetch(`http://127.0.0.1:${slow.port}/api/sync`)
@@ -494,6 +499,30 @@ test("refuses an upload while a run is going", async () => {
     rmSync(slowDir, { recursive: true, force: true });
   }
 });
+
+/** Posts a few MB, in one piece or as a chunked stream, and returns the answer */
+async function postMegabytes(serverPort: number, chunked = false) {
+  const data = new Uint8Array(4 * 1024 * 1024);
+  const body = chunked
+    ? new ReadableStream({
+        start(controller) {
+          for (let at = 0; at < data.length; at += 64 * 1024)
+            controller.enqueue(data.subarray(at, at + 64 * 1024));
+          controller.close();
+        },
+      })
+    : data;
+  const res = await fetch(`http://127.0.0.1:${serverPort}/api/upload`, {
+    method: "POST",
+    headers: {
+      Origin: `http://127.0.0.1:${serverPort}`,
+      "Content-Type": "multipart/form-data; boundary=x",
+    },
+    body,
+    duplex: "half",
+  } as RequestInit);
+  return { status: res.status, text: await res.text() };
+}
 
 /** An upload that says it is 100 MB but sends a few bytes, so only an answer before the body can arrive */
 const refuseEarly = (serverPort: number) =>
@@ -601,6 +630,12 @@ test("refuses a chunked body over the cap", async () => {
     } as RequestInit);
     assert.equal(res.status, 413);
     assert.match(await res.text(), /larger than 1000 bytes/);
+    // Sent reliably while the browser is still sending the body
+    for (const chunked of [false, true, false, true, false, true])
+      assert.match(
+        (await postMegabytes(small.port, chunked)).text,
+        /larger than 1000 bytes/,
+      );
     assert.deepEqual(uploadFolders(small.tmp), folders);
   } finally {
     await stopServer(small.process);
