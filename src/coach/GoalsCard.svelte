@@ -135,8 +135,4 @@
     opacity: 0.55;
     cursor: default;
   }
-  .icon-btn:disabled:hover {
-    background: var(--surface);
-    color: var(--text-2);
-  }
 </style>

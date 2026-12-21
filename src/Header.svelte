@@ -96,7 +96,8 @@
         ? "Set up where your activities come from"
         : "Download new activities from Garmin Connect"}
       aria-busy={sync.running || undefined}
-      onclick={() => (noSource ? toggleSettings() : startSync(onSync))}
+      onclick={() =>
+        noSource ? (location.hash = "#/settings") : startSync(onSync)}
     >
       <svg
         width="16"

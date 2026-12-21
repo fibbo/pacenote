@@ -24,6 +24,7 @@
 
   let loaded = $state(false);
   let problem = $state.raw<Problem | null>(null);
+  const settingsKnown = $derived(settings.view !== null || !!settings.error);
   const empty = $derived(loaded && !problem && app.activities.length === 0);
   const noSource = $derived(settings.view?.sources.length === 0);
 
@@ -150,9 +151,9 @@
     </div>
   </main>
 {:else if empty}
-  <main class="view">
+  <main class="view" hidden={app.tab === "settings"}>
     <div class="empty">
-      <div>
+      <div hidden={!settingsKnown}>
         {#if noSource}
           <h2>Set up Pacenote</h2>
           <p>Tell Pacenote where your activities come from.</p>
