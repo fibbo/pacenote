@@ -58,7 +58,9 @@
                 type="password"
                 autocomplete="off"
                 aria-label="Garmin Connect key"
-                placeholder="Paste your key"
+                placeholder={garmin.apiKey.set || garmin.fromEnv
+                  ? "Paste a new key"
+                  : "Paste your key"}
                 bind:value={draft}
                 disabled={busy}
               />
@@ -129,11 +131,10 @@
   .buttons {
     display: flex;
     gap: 8px;
-    flex-wrap: wrap;
   }
   input {
     flex: 1;
-    min-width: 200px;
+    min-width: 0;
     height: 32px;
     background: var(--surface);
     border: 1px solid var(--border);

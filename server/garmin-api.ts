@@ -83,7 +83,7 @@ async function request(
     }
     if (response.status === 401 && headers.Authorization.startsWith("ApiKey"))
       throw new UserError(
-        `Garmin rejected the API key. It may have expired. Create a new one at ${KEY_URL}`,
+        `Garmin rejected the API key. It may have expired. Create a new one at ${KEY_URL} and save it in Settings.`,
       );
     throw new HttpError(response.status, path);
   }

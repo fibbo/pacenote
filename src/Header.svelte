@@ -274,7 +274,7 @@
       gap: 8px;
       padding: 0 12px;
     }
-    .brand span {
+    .brand span:not(.mark) {
       display: none;
     }
     .tabs {
