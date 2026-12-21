@@ -327,3 +327,66 @@ test("a stored coach section with a wrong type can't be read", () => {
     assert.throws(() => readSettings(dir), UserError, JSON.stringify(coach));
   }
 });
+
+test("removes each coach key", () => {
+  const all = coachUpdate(withKey(null), {
+    anthropic: { apiKey: "sk-ant-1234" },
+    openai: { apiKey: "sk-5678" },
+    compatible: { apiKey: "local-9876" },
+  });
+  for (const name of ["anthropic", "openai", "compatible"] as const) {
+    const s = applyUpdate(all, { remove: [`coach.${name}.apiKey`] });
+    assert.equal(s.coach[name].apiKey, null);
+    for (const other of ["anthropic", "openai", "compatible"] as const)
+      if (other !== name) assert.notEqual(s.coach[other].apiKey, null);
+  }
+});
+
+test("a stored file with a bad model or address can't be read", () => {
+  for (const coach of [
+    { anthropic: { model: "has space" } },
+    { openai: { model: "m".repeat(101) } },
+    { compatible: { model: "a\nb" } },
+    { compatible: { address: "ftp://x" } },
+    { compatible: { address: "http://u:secret-pw@host/v1" } },
+  ]) {
+    writeFileSync(
+      join(dir, "settings.json"),
+      JSON.stringify({ version: 1, coach }),
+    );
+    assert.throws(
+      () => readSettings(dir),
+      (error) =>
+        error instanceof UserError &&
+        !/secret-pw|has space/.test(error.message),
+      JSON.stringify(coach),
+    );
+  }
+});
+
+test("an address with a secret in it is refused", () => {
+  for (const address of [
+    "http://user:pass@host/v1",
+    "http://user@host/v1",
+    "http://host/v1?key=abc",
+    "http://host/v1#abc",
+  ])
+    assert.throws(
+      () => coachUpdate(withKey(null), { compatible: { address } }),
+      { message: "Put the key in the Key field, not in the address." },
+      address,
+    );
+});
+
+test("null sections in the file read as the defaults", () => {
+  writeFileSync(
+    join(dir, "settings.json"),
+    '{"version": 1, "garmin": null, "coach": null}',
+  );
+  assert.deepEqual(readSettings(dir), withKey(null));
+  writeFileSync(
+    join(dir, "settings.json"),
+    '{"version": 1, "coach": {"anthropic": null, "compatible": null}}',
+  );
+  assert.deepEqual(readSettings(dir), withKey(null));
+});

@@ -35,12 +35,16 @@ export class SettingsError extends Error {}
 const MAX_SECRET_LENGTH = 200;
 const MAX_MODEL_LENGTH = 100;
 const MAX_ADDRESS_LENGTH = 500;
-const SECRET_NAMES: readonly SecretName[] = [
-  "garmin.apiKey",
-  "coach.anthropic.apiKey",
-  "coach.openai.apiKey",
-  "coach.compatible.apiKey",
-];
+const SECRET_FIELDS: Record<
+  SecretName,
+  (settings: Settings) => { apiKey: string | null }
+> = {
+  "garmin.apiKey": (settings) => settings.garmin,
+  "coach.anthropic.apiKey": (settings) => settings.coach.anthropic,
+  "coach.openai.apiKey": (settings) => settings.coach.openai,
+  "coach.compatible.apiKey": (settings) => settings.coach.compatible,
+};
+const SECRET_NAMES = Object.keys(SECRET_FIELDS) as SecretName[];
 const PROVIDERS: readonly CoachProvider[] = [
   "claude-code",
   "anthropic",
@@ -83,8 +87,22 @@ export function readSettings(out: string): Settings {
     if (typeof value !== "string") throw unreadable(`${what} is not text`);
     return value.trim() || null;
   };
+  const checked = (
+    read: (input: unknown) => string | null,
+    value: unknown,
+    what: string,
+  ) => {
+    const stored = text(value, what);
+    try {
+      return read(stored ?? "");
+    } catch (error) {
+      if (error instanceof SettingsError)
+        throw unreadable(`${what} is invalid`);
+      throw error;
+    }
+  };
   const section = (value: unknown, what: string) => {
-    if (value === undefined) return {};
+    if (value === undefined || value === null) return {};
     if (!isObject(value)) throw unreadable(`${what} is not an object`);
     return value;
   };
@@ -105,7 +123,7 @@ export function readSettings(out: string): Settings {
     const stored = section(coach[name], `the ${name} section`);
     return {
       apiKey: text(stored.apiKey, `the ${KEY_LABELS[name]} key`),
-      model: text(stored.model, `the ${name} model`),
+      model: checked(modelFrom, stored.model, `the ${name} model`),
     };
   };
   const compatible = section(coach.compatible, "the compatible section");
@@ -117,9 +135,13 @@ export function readSettings(out: string): Settings {
       anthropic: api("anthropic"),
       openai: api("openai"),
       compatible: {
-        address: text(compatible.address, "the compatible address"),
+        address: checked(
+          addressFrom,
+          compatible.address,
+          "the compatible address",
+        ),
         apiKey: text(compatible.apiKey, "the OpenAI-compatible key"),
-        model: text(compatible.model, "the compatible model"),
+        model: checked(modelFrom, compatible.model, "the compatible model"),
       },
     },
   };
@@ -189,6 +211,10 @@ function addressFrom(input: unknown) {
     throw invalid;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw invalid;
+  if (url.username || url.password || url.search || url.hash)
+    throw new SettingsError(
+      "Put the key in the Key field, not in the address.",
+    );
   return address.replace(/\/+$/, "");
 }
 
@@ -258,12 +284,7 @@ export function applyUpdate(settings: Settings, update: unknown): Settings {
       !remove.every((name) => SECRET_NAMES.includes(name))
     )
       throw new SettingsError("Not a settings update.");
-    if (remove.includes("garmin.apiKey")) next.garmin.apiKey = null;
-    if (remove.includes("coach.anthropic.apiKey"))
-      next.coach.anthropic.apiKey = null;
-    if (remove.includes("coach.openai.apiKey")) next.coach.openai.apiKey = null;
-    if (remove.includes("coach.compatible.apiKey"))
-      next.coach.compatible.apiKey = null;
+    for (const name of remove) SECRET_FIELDS[name](next).apiKey = null;
   }
   return next;
 }
