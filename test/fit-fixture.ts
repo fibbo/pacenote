@@ -18,6 +18,8 @@ export function fitFile(o: {
   gps?: boolean;
   /** [seconds from start, seconds] of each session; one for the whole file when missing */
   sessions?: [number, number][];
+  /** Writes no session message, as some devices do for very short files */
+  noSession?: boolean;
   sport?: string;
   subSport?: string;
   /** Local time minus UTC, s. Writes an activity message when given. */
@@ -45,7 +47,7 @@ export function fitFile(o: {
     encoder.onMesg(Profile.MesgNum.RECORD, record);
   }
   const last = o.samples.at(-1)?.[0] ?? 0;
-  for (const [s, seconds] of o.sessions ?? [[0, last]]) {
+  for (const [s, seconds] of o.noSession ? [] : (o.sessions ?? [[0, last]])) {
     const session: SessionMesg = {
       timestamp: at(s + seconds),
       startTime: at(s),

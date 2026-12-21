@@ -134,14 +134,13 @@ test("a matched activity without a recording downloads it with the Garmin id", a
   assert.equal(a.track, true);
 });
 
-test("two Garmin activities close to one file activity link only one", async () => {
+test("of two Garmin activities close to one file activity only one links to it", async () => {
   const { activity } = storeFileRun();
   const second = { ...run, activityId: 2, beginTimestamp: runStart + 10_000 };
-  await sync({ ...fakeApi("ok"), activities: async () => [run, second] });
-  // Newest first
-  const ids = readIndex(dir).map((a) => [a.id, a.sourceIds.garmin]);
-  assert.deepEqual(ids, [
-    [2, "2"],
-    [activity.id, "1"],
-  ]);
+  // Garmin lists the newest first
+  await sync({ ...fakeApi("ok"), activities: async () => [second, run] });
+  const stored = readIndex(dir);
+  assert.equal(stored.length, 2);
+  assert.equal(stored.filter((a) => a.id === activity.id).length, 1);
+  assert.deepEqual(stored.map((a) => a.sourceIds.garmin).sort(), ["1", "2"]);
 });

@@ -29,6 +29,13 @@ test("every type fitType returns is listed in src/sports.ts", () => {
   assert.deepEqual(unlisted, ["transition"]);
 });
 
+test("a file with records but no session gives no summaries", () => {
+  assert.deepEqual(
+    summaries({ start, samples: [[0, 0]], noSession: true }),
+    [],
+  );
+});
+
 test("a running session becomes a summary", () => {
   const [s, ...rest] = summaries({
     start,
