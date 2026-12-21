@@ -18,7 +18,7 @@ export interface Settings {
 export class SettingsError extends Error {}
 
 const MAX_SECRET_LENGTH = 200;
-const SECRET_NAMES: SecretName[] = ["garmin.apiKey"];
+const SECRET_NAMES: readonly SecretName[] = ["garmin.apiKey"];
 
 const settingsPath = (out: string) => join(out, "settings.json");
 
@@ -35,14 +35,14 @@ export function readSettings(out: string): Settings {
   let file: Settings;
   try {
     file = JSON.parse(readFileSync(path, "utf8"));
-  } catch (error) {
-    throw unreadable((error as Error).message);
+  } catch {
+    throw unreadable("not valid JSON");
   }
   if (file?.version !== 1) throw unreadable("another version");
-  const apiKey = file.garmin?.apiKey;
+  const apiKey = file.garmin?.apiKey ?? null;
   if (apiKey !== null && typeof apiKey !== "string")
     throw unreadable("the Garmin key is not text");
-  return { version: 1, garmin: { apiKey } };
+  return { version: 1, garmin: { apiKey: apiKey?.trim() || null } };
 }
 
 export function writeSettings(out: string, settings: Settings) {

@@ -142,3 +142,30 @@ test("a settings file that can't be used is a UserError", () => {
     );
   }
 });
+
+test("an empty key in the file counts as unset", () => {
+  writeFileSync(
+    join(dir, "settings.json"),
+    '{"version": 1, "garmin": {"apiKey": " "}}',
+  );
+  assert.equal(readSettings(dir).garmin.apiKey, null);
+  assert.equal(garminKey(dir, { GARMIN_API_KEY: "envkey" }), "envkey");
+});
+
+test("a file without a key reads as no key", () => {
+  for (const content of ['{"version": 1}', '{"version": 1, "garmin": {}}']) {
+    writeFileSync(join(dir, "settings.json"), content);
+    assert.deepEqual(readSettings(dir), withKey(null));
+  }
+});
+
+test("the error for a cut-off file does not quote the key", () => {
+  writeFileSync(
+    join(dir, "settings.json"),
+    '{"version":1,"garmin":{"apiKey":"secretkey12',
+  );
+  assert.throws(
+    () => readSettings(dir),
+    (error) => error instanceof UserError && !/secretkey/.test(error.message),
+  );
+});
