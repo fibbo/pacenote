@@ -168,9 +168,10 @@
         {:else}
           <h2>No activities yet</h2>
           <p>
-            Click <b>Sync</b> to download your activities, or import a Garmin
-            data export with <code>npm run import -- /path/to/export</code>.
+            Click <b>Sync</b> to download your activities, or add .fit or .zip files
+            from any watch.
           </p>
+          <div class="actions"><AddFiles onChange={load} /></div>
         {/if}
       </div>
     </div>
