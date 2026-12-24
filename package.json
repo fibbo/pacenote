@@ -6,7 +6,7 @@
     "node": ">=24.2"
   },
   "scripts": {
-    "build": "npm run check && vite build",
+    "build": "yarn check && vite build",
     "watch": "vite build --watch",
     "check": "svelte-check --fail-on-warnings && tsc -p server && tsc -p test",
     "test": "node --test \"test/**/*.test.ts\"",
@@ -15,7 +15,7 @@
     "sync": "node server/sync.ts",
     "coach": "node server/coach.ts",
     "import": "node server/import.ts",
-    "screenshots": "npm run build && node server/screenshots.ts"
+    "screenshots": "yarn build && node server/screenshots.ts"
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.221.0",
@@ -35,5 +35,6 @@
     "typescript": "~6.0.3",
     "uplot": "^1.6.32",
     "vite": "^8.3.6"
-  }
+  },
+  "packageManager": "yarn@4.19.0+sha512.2cb9e5a36f7f11f2bc6ff444830d87368d419e0d83b6a0fb6077d3e6fed0f476c9514dff4ba4d84b049bd34ef32954e550f264ad2fbbfebcba6c89e869530bba"
 }

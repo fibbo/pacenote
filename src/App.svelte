@@ -173,7 +173,7 @@
           </p>
           <div class="actions"><AddFiles onChange={load} /></div>
           <p class="hint">
-            For a full Garmin export, use <code>npm run import</code>.
+            For a full Garmin export, use <code>yarn import</code>.
           </p>
         {/if}
       </div>

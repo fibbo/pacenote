@@ -1,6 +1,6 @@
 // Imports a Garmin Connect data export into data/.
 //
-// Usage: npm run import -- /path/to/garmin-export [--out data]
+// Usage: yarn import /path/to/garmin-export [--out data]
 //
 // Reads the activity summaries and the uploaded .fit files, matches recordings
 // to activities by start time and duration, and writes:
@@ -210,7 +210,7 @@ const { values, positionals } = parseArgs({
   options: { out: { type: "string", default: DATA_DIR } },
 });
 if (positionals.length !== 1) {
-  console.error("Usage: npm run import -- /path/to/garmin-export [--out data]");
+  console.error("Usage: yarn import /path/to/garmin-export [--out data]");
   process.exit(2);
 }
 try {

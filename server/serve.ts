@@ -2,7 +2,7 @@
 // One run goes at a time (a sync, a plan update or adding uploaded .fit and .zip files), and each request for it streams its SyncEvents as JSON lines.
 // The keys in the settings never leave the server.
 //
-// Usage: npm run serve [-- --port 8000 --open]
+// Usage: yarn serve [--port 8000 --open]
 import { type ChildProcess, execFile, fork } from "node:child_process";
 import {
   createReadStream,
@@ -49,7 +49,7 @@ import { WORKOUT_SCHEMA, WORKOUT_SYSTEM_PROMPT } from "./workout-prompt.ts";
 import { SendError, sendWorkout } from "./workout.ts";
 
 const ROOT = join(import.meta.dirname, "..");
-/** The page, built into dist/ by `npm run build` */
+/** The page, built into dist/ by `yarn build` */
 const DIST = join(ROOT, "dist");
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",

@@ -2,7 +2,7 @@
 // With --only plan it only updates the plan, and with --upload <dir> it adds the files in <dir> instead (see upload.ts) and removes <dir>.
 // When the server starts it, it sends its progress as SyncEvent messages instead of printing it.
 //
-// Usage: npm run sync [-- --out data]
+// Usage: yarn sync [--out data]
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { Summary, SyncEvent } from "../src/data-format.ts";

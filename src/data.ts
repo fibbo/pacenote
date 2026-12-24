@@ -67,7 +67,7 @@ export async function loadActivities(): Promise<Activity[]> {
   if (location.protocol === "file:")
     throw new DataError(
       "Start the server",
-      "Pacenote can't be opened as a file. Start <code>serve.command</code>, or run <code>npm run serve</code> in its folder.",
+      "Pacenote can't be opened as a file. Start <code>serve.command</code>, or run <code>yarn serve</code> in its folder.",
     );
   const response = await fetch("data/index.json", { cache: "no-cache" });
   if (response.status === 404) return [];
@@ -80,7 +80,7 @@ export async function loadActivities(): Promise<Activity[]> {
   if (index.version !== DATA_VERSION)
     throw new DataError(
       "Data needs updating",
-      "data/ was written by another version of Pacenote. Import your export again with <code>npm run import -- /path/to/export</code>, or move data/ away and sync again.",
+      "data/ was written by another version of Pacenote. Import your export again with <code>yarn import /path/to/export</code>, or move data/ away and sync again.",
     );
   return index.activities.map(toActivity);
 }

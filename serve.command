@@ -8,11 +8,16 @@ if ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); proce
   echo "Pacenote needs Node.js 24.2 or newer: https://nodejs.org"
   exit 1
 fi
-# Install the packages on the first run, and again when package-lock.json changed
-if [ package-lock.json -nt node_modules/.package-lock.json ] && ! npm ci --silent; then
-  echo "npm ci failed."
+if ! command -v yarn >/dev/null; then
+  echo "Pacenote needs Yarn. Install it with: npm install -g corepack && corepack enable"
+  exit 1
 fi
-if ! npm run --silent build; then
+export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# Install the packages on the first run, and again when yarn.lock changed
+if [ yarn.lock -nt node_modules/.yarn-state.yml ] && ! yarn install --immutable; then
+  echo "yarn install failed."
+fi
+if ! yarn build; then
   echo "Build failed, serving the last build in dist/."
 fi
 exec node server/serve.ts --port "$PORT" --open

@@ -1,6 +1,6 @@
 // Asks the coach chosen in Settings for an updated training plan and saves it as data/plan.json.
 //
-// Usage: npm run coach [-- --out data]
+// Usage: yarn coach [--out data]
 //
 // Forces an update. A sync runs the same step after it has saved activities and health.
 import { parseArgs } from "node:util";

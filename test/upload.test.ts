@@ -292,13 +292,10 @@ test("a disk error while adding a zip fails the run", async () => {
   await assert.rejects(go(), (error: NodeJS.ErrnoException) => !!error.code);
 });
 
-test("points a full Garmin export to npm run import", async () => {
+test("points a full Garmin export to yarn import", async () => {
   upload([["export.zip", zipSync({ "DI_CONNECT/part1.zip": zipSync({}) })]]);
   const { text } = await go();
-  assert.match(
-    text,
-    /export\.zip \(a Garmin export: use npm run import for it\)/,
-  );
+  assert.match(text, /export\.zip \(a Garmin export: use yarn import for it\)/);
 });
 
 test("lists at most 5 unreadable files", async () => {

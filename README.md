@@ -12,7 +12,8 @@ A single-page browser for your Garmin Connect activities, with a training coach 
 
 ![The coach next to the activity list: goals and notes, what changed in the plan, the 4-week calendar and health](docs/screenshots/coach.webp)
 
-It needs [Node.js](https://nodejs.org) 24.2 or newer.
+It needs [Node.js](https://nodejs.org) 24.2 or newer and [Yarn](https://yarnpkg.com) 4.
+[Corepack](https://github.com/nodejs/corepack) gets the Yarn version the project pins: install it with `npm install -g corepack` and run `corepack enable` once.
 
 ## Usage
 
@@ -64,7 +65,7 @@ Updating the plan sends your activities of the last 8 weeks, your weekly running
 The activities are sent with their names, which can contain place names.
 The server checks the plan the coach returns and keeps the old plan if it is not valid.
 Send to watch always uses Claude Code with the Garmin MCP server, whichever coach you chose.
-`npm run coach` updates the plan in the terminal.
+`yarn coach` updates the plan in the terminal.
 
 ## Best efforts
 
@@ -89,7 +90,7 @@ Running it again only fetches what is new.
 
 The page can't call Garmin's API itself, so the server runs the sync and streams its progress to the page.
 The key is kept in `data/settings.json`, readable only by your user, and never sent to the page or committed.
-`npm run sync` runs the same sync in the terminal.
+`yarn sync` runs the same sync in the terminal.
 
 ## Add files
 
@@ -98,14 +99,14 @@ Pick several `.fit` files at once, or a `.zip` with many of them.
 Each file becomes an activity, or one per session for a multisport file.
 A file of an activity that is already here only adds its recording when it has none, so adding the same files twice is safe.
 The files of one go can be 200 MB together at most, so add a large export in smaller groups.
-For a full Garmin data export, use [`npm run import`](#import-an-export) instead.
+For a full Garmin data export, use [`yarn import`](#import-an-export) instead.
 
 ## Import an export
 
 Request a data export from Garmin, unpack it, then run:
 
 ```sh
-npm run import -- ~/Downloads/<garmin-export-folder>
+yarn import ~/Downloads/<garmin-export-folder>
 ```
 
 This reads `DI_CONNECT/DI-Connect-Fitness/*summarizedActivities.json`, scans the `.fit` files inside `DI_CONNECT/DI-Connect-Uploaded-Files/*.zip`, matches them to activities by start time (±2 min) and duration, and writes `data/`.
@@ -115,16 +116,16 @@ It replaces `data/index.json`, so sync again afterwards to add activities that a
 
 The app is written in [Svelte](https://svelte.dev) 5 and TypeScript in `src/`, the server and the scripts in TypeScript in `server/`.
 Node runs `server/` directly, without a build step.
-`npm run build` type-checks both and builds the app with [Vite](https://vite.dev) into `dist/`, which the server serves.
+`yarn build` type-checks both and builds the app with [Vite](https://vite.dev) into `dist/`, which the server serves.
 
 ```sh
-npm install
-npm run build   # type-check and build
-npm run watch   # rebuild the app on every change (no type-check, use `npm run check` for that)
-npm run serve   # serve on http://localhost:8000, `-- --port 8001 --open` to change the port and open the browser
-npm run format  # format with Prettier
-npm test        # run the tests in test/
-npm run screenshots  # retake the README screenshots, see below
+yarn install
+yarn build   # type-check and build
+yarn watch   # rebuild the app on every change (no type-check, use `yarn check` for that)
+yarn serve   # serve on http://localhost:8000, `--port 8001 --open` to change the port and open the browser
+yarn format  # format with Prettier
+yarn test   # run the tests in test/
+yarn screenshots  # retake the README screenshots, see below
 ```
 
 `serve.command` also installs the packages and rebuilds before it serves the page.
@@ -134,7 +135,7 @@ Set `PACENOTE_DATA_DIR` to use another folder instead.
 
 ### Screenshots
 
-`npm run screenshots` builds the app, writes made-up demo data into a temporary folder, serves it, and takes the two screenshots in `docs/screenshots/` with headless Chrome, in the dark theme.
+`yarn screenshots` builds the app, writes made-up demo data into a temporary folder, serves it, and takes the two screenshots in `docs/screenshots/` with headless Chrome, in the dark theme.
 The demo data is dated around today, so run it again after a UI change and commit the new pictures.
 It never reads `data/`, and it stops without taking any picture if the server returns anything but the demo activities.
 It looks for Chrome in the usual places, set `CHROME` to its path if it is somewhere else.
@@ -202,7 +203,7 @@ It looks for Chrome in the usual places, set `CHROME` to its path if it is somew
 - `data/fit/<activityId>.fit` - the original recording of each activity, decoded in the browser at full resolution when the activity is opened.
   The activities of a multisport race (e.g. a triathlon) share one file, and each shows its own session of it.
 - `test/` - tests for the server and the app logic, run with `node --test`
-- `docs/screenshots/` - the README screenshots, from `npm run screenshots`
+- `docs/screenshots/` - the README screenshots, from `yarn screenshots`
 - The map uses [Leaflet](https://leafletjs.com) (BSD-2-Clause), the charts [uPlot](https://github.com/leeoniya/uPlot) (MIT), and zips are read with [fflate](https://github.com/101arrowz/fflate) (MIT)
 - Activity icons are [Material Symbols](https://github.com/google/material-design-icons) by Google (Apache-2.0), see `src/icons/LICENSE-material-symbols.txt`
 - `.fit` files are decoded with Garmin's [FIT JavaScript SDK](https://www.npmjs.com/package/@garmin/fitsdk) (`@garmin/fitsdk`), under Garmin's FIT Protocol License, not an open-source license

@@ -1,5 +1,5 @@
 // Takes the README screenshots from made-up demo data, with headless Chrome.
-// Usage: npm run screenshots. Set CHROME to the browser's path if it is not found.
+// Usage: yarn screenshots. Set CHROME to the browser's path if it is not found.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";

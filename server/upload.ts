@@ -144,7 +144,7 @@ export async function uploadRun(
         path.toLowerCase().endsWith(".zip"),
       );
       failed.push(
-        `${name} (${nested ? "a Garmin export: use npm run import for it" : "has no .fit files in it"})`,
+        `${name} (${nested ? "a Garmin export: use yarn import for it" : "has no .fit files in it"})`,
       );
     }
     for (const [path, entry] of zipEntries(data, fits))
